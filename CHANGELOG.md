@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Property create RLS 42501: SELECT policy now allows `owner_id = auth.uid()` directly so INSERT…RETURNING works; added `002_fix_properties_rls.sql` and profile self-upsert before create
+
 ### Added
 
 - Flutter app scaffold (`property_manager`) with Riverpod, go_router, supabase_flutter, dotenv, Comic Neue theme

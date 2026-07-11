@@ -242,6 +242,12 @@ as $$
   select property_id from public.units where id = u_id;
 $$;
 
+grant execute on function public.current_role() to authenticated;
+grant execute on function public.owns_property(uuid) to authenticated;
+grant execute on function public.is_property_member(uuid) to authenticated;
+grant execute on function public.is_tenant_of_unit(uuid) to authenticated;
+grant execute on function public.property_id_for_unit(uuid) to authenticated;
+
 -- ---------------------------------------------------------------------------
 -- Triggers: auth profile, floor check, occupancy, condition, tickets, payments
 -- ---------------------------------------------------------------------------
@@ -452,11 +458,19 @@ create policy "profiles_update_own"
   using (id = auth.uid())
   with check (id = auth.uid());
 
+create policy "profiles_insert_own"
+  on public.profiles for insert to authenticated
+  with check (id = auth.uid());
+
 -- properties
 create policy "properties_select"
   on public.properties for select to authenticated
   using (
-    public.is_property_member(id)
+    owner_id = auth.uid()
+    or exists (
+      select 1 from public.property_members pm
+      where pm.property_id = properties.id and pm.user_id = auth.uid()
+    )
     or exists (
       select 1 from public.tenants tn
       join public.tenancies ty on ty.tenant_id = tn.id

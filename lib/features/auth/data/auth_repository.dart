@@ -42,6 +42,24 @@ class AuthRepository {
 
   Future<void> signOut() => _client.auth.signOut();
 
+  Future<void> ensureProfile() async {
+    final user = _client.auth.currentUser;
+    if (user == null) {
+      throw StateError('Not signed in');
+    }
+    final existing = await fetchProfile(user.id);
+    if (existing != null) return;
+
+    final fullName = (user.userMetadata?['full_name'] as String?)?.trim();
+    await _client.from('profiles').upsert({
+      'id': user.id,
+      'full_name': (fullName == null || fullName.isEmpty)
+          ? (user.email?.split('@').first ?? 'Landlord')
+          : fullName,
+      'role': 'landlord',
+    });
+  }
+
   Future<Profile?> fetchProfile(String userId) async {
     final row = await _client
         .from('profiles')

@@ -68,6 +68,24 @@ class PropertyRepository {
       throw ArgumentError('Register at least one unit type with rent');
     }
 
+    // Ensure profiles row exists (FK + RLS); auth trigger can miss on some signups.
+    final existingProfile = await _client
+        .from('profiles')
+        .select('id')
+        .eq('id', userId)
+        .maybeSingle();
+    if (existingProfile == null) {
+      final metaName =
+          _client.auth.currentUser?.userMetadata?['full_name'] as String?;
+      await _client.from('profiles').upsert({
+        'id': userId,
+        'full_name': (metaName != null && metaName.trim().isNotEmpty)
+            ? metaName.trim()
+            : (_client.auth.currentUser?.email?.split('@').first ?? 'Landlord'),
+        'role': 'landlord',
+      });
+    }
+
     final propertyRow = await _client
         .from('properties')
         .insert({
