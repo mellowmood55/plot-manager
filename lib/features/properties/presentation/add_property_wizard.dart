@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/core/utils/formatters.dart';
+import 'package:property_manager/core/utils/unit_code.dart';
 import 'package:property_manager/features/properties/data/property_repository.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
+import 'package:property_manager/shared/widgets/glow_card.dart';
 
 class AddPropertyWizard extends ConsumerStatefulWidget {
   const AddPropertyWizard({super.key});
@@ -26,6 +28,10 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
   final _floors = TextEditingController(text: '4');
   final _paybill = TextEditingController();
   final _till = TextEditingController();
+  final _defaultPerFloor = TextEditingController(text: '4');
+
+  /// floor index → capacity
+  final Map<int, TextEditingController> _floorCaps = {};
 
   final List<UnitTypeDraft> _types = [
     UnitTypeDraft(name: 'Bedsitter', rentKes: 12000),
@@ -42,7 +48,32 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
     _floors.dispose();
     _paybill.dispose();
     _till.dispose();
+    _defaultPerFloor.dispose();
+    for (final c in _floorCaps.values) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  void _syncFloorCaps() {
+    final floors = int.tryParse(_floors.text) ?? 0;
+    final def = int.tryParse(_defaultPerFloor.text) ?? 4;
+    for (var f = 0; f <= floors; f++) {
+      _floorCaps.putIfAbsent(f, () => TextEditingController(text: '$def'));
+    }
+    final toRemove =
+        _floorCaps.keys.where((k) => k > floors).toList(growable: false);
+    for (final k in toRemove) {
+      _floorCaps.remove(k)?.dispose();
+    }
+  }
+
+  Map<String, int> _buildUnitsPerFloor() {
+    _syncFloorCaps();
+    return {
+      for (final e in _floorCaps.entries)
+        '${e.key}': int.tryParse(e.value.text) ?? 4,
+    };
   }
 
   void _next() {
@@ -56,8 +87,16 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
         showAppSnack(context, 'Enter a valid floors count', error: true);
         return;
       }
+      _syncFloorCaps();
     }
     if (_step == 1) {
+      final caps = _buildUnitsPerFloor();
+      if (caps.values.any((v) => v < 1)) {
+        showAppSnack(context, 'Each floor needs at least 1 unit slot', error: true);
+        return;
+      }
+    }
+    if (_step == 2) {
       if (_types.isEmpty ||
           _types.any((t) => t.name.trim().isEmpty || t.rentKes <= 0)) {
         showAppSnack(
@@ -68,7 +107,7 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
         return;
       }
     }
-    if (_step < 2) {
+    if (_step < 3) {
       setState(() => _step++);
       _pageController.nextPage(
         duration: const Duration(milliseconds: 280),
@@ -102,6 +141,8 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
                 paybill: _paybill.text,
                 tillNumber: _till.text,
                 unitTypes: _types,
+                unitsPerFloor: _buildUnitsPerFloor(),
+                unitCodeFormat: UnitCode.defaultFormat,
               );
       ref.invalidate(propertiesProvider);
       if (mounted) {
@@ -125,12 +166,12 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
             icon: const Icon(Icons.arrow_back),
             onPressed: _back,
           ),
-          title: Text('New property · ${_step + 1}/3'),
+          title: Text('New property · ${_step + 1}/4'),
         ),
         body: Column(
           children: [
             LinearProgressIndicator(
-              value: (_step + 1) / 3,
+              value: (_step + 1) / 4,
               backgroundColor: AppColors.surface,
               color: AppColors.accentGreen,
               minHeight: 3,
@@ -149,6 +190,22 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
                     paybill: _paybill,
                     till: _till,
                   ),
+                  _CapacityStep(
+                    floorsController: _floors,
+                    defaultPerFloor: _defaultPerFloor,
+                    floorCaps: _floorCaps,
+                    onApplyDefault: () {
+                      final def = _defaultPerFloor.text;
+                      for (final c in _floorCaps.values) {
+                        c.text = def;
+                      }
+                      setState(() {});
+                    },
+                    onRebuild: () {
+                      _syncFloorCaps();
+                      setState(() {});
+                    },
+                  ),
                   _UnitTypesStep(
                     types: _types,
                     onChanged: () => setState(() {}),
@@ -158,14 +215,15 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
                     floors: _floors.text,
                     town: _town.text,
                     types: _types,
+                    unitsPerFloor: _buildUnitsPerFloor(),
                   ),
                 ],
               ),
             ),
             PrimaryCtaBar(
-              label: _step == 2 ? 'Register property' : 'Continue',
+              label: _step == 3 ? 'Register property' : 'Continue',
               loading: _loading,
-              onPressed: _step == 2 ? _submit : _next,
+              onPressed: _step == 3 ? _submit : _next,
             ),
           ],
         ),
@@ -229,7 +287,7 @@ class _DetailsStep extends StatelessWidget {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           decoration: const InputDecoration(
-            labelText: 'Number of floors (0 = ground only)',
+            labelText: 'Top floor index (0 = ground only)',
           ),
         ),
         const SizedBox(height: 12),
@@ -242,6 +300,105 @@ class _DetailsStep extends StatelessWidget {
           controller: till,
           decoration: const InputDecoration(labelText: 'Till number (optional)'),
         ),
+      ],
+    );
+  }
+}
+
+class _CapacityStep extends StatelessWidget {
+  const _CapacityStep({
+    required this.floorsController,
+    required this.defaultPerFloor,
+    required this.floorCaps,
+    required this.onApplyDefault,
+    required this.onRebuild,
+  });
+
+  final TextEditingController floorsController;
+  final TextEditingController defaultPerFloor;
+  final Map<int, TextEditingController> floorCaps;
+  final VoidCallback onApplyDefault;
+  final VoidCallback onRebuild;
+
+  @override
+  Widget build(BuildContext context) {
+    final floors = int.tryParse(floorsController.text) ?? 0;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const SectionHeader(
+          title: 'Units per floor & ID format',
+          subtitle: 'Floor 0 → A-001, Floor 1 → B-001 · capacity blocks overfill',
+        ),
+        GlowCard(
+          glowColor: AppColors.accent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Format: LETTER-###',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Examples: ${UnitCode.format('A', 1)}, ${UnitCode.format('B', 1)}, ${UnitCode.format(UnitCode.letterForFloor(floors), 1)}',
+                style: const TextStyle(color: AppColors.muted),
+              ),
+            ],
+          ),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: defaultPerFloor,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(labelText: 'Default units / floor'),
+                onChanged: (_) => onRebuild(),
+              ),
+            ),
+            const SizedBox(width: 12),
+            ElevatedButton(
+              onPressed: onApplyDefault,
+              child: const Text('Apply all'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        ...List.generate(floors + 1, (f) {
+          final c = floorCaps[f];
+          if (c == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => onRebuild());
+            return const SizedBox.shrink();
+          }
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: GlowCard(
+              margin: EdgeInsets.zero,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Floor $f · letter ${UnitCode.letterForFloor(f)}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 88,
+                    child: TextField(
+                      controller: c,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(labelText: 'Max'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
       ],
     );
   }
@@ -266,12 +423,7 @@ class _UnitTypesStep extends StatelessWidget {
           final t = types[i];
           return Padding(
             padding: const EdgeInsets.only(bottom: 14),
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-              ),
+            child: GlowCard(
               child: Column(
                 children: [
                   Row(
@@ -332,12 +484,14 @@ class _ConfirmStep extends StatelessWidget {
     required this.floors,
     required this.town,
     required this.types,
+    required this.unitsPerFloor,
   });
 
   final String name;
   final String floors;
   final String town;
   final List<UnitTypeDraft> types;
+  final Map<String, int> unitsPerFloor;
 
   @override
   Widget build(BuildContext context) {
@@ -346,18 +500,29 @@ class _ConfirmStep extends StatelessWidget {
       children: [
         const SectionHeader(
           title: 'Confirm',
-          subtitle: 'Unit types lock rent before you add units',
+          subtitle: 'Unit types lock rent; floors lock capacity & codes',
         ),
-        Text(name.isEmpty ? 'Untitled' : name,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                )),
+        Text(
+          name.isEmpty ? 'Untitled' : name,
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
         const SizedBox(height: 6),
         Text(
-          '${town.isEmpty ? 'Kenya' : town} · $floors floors',
+          '${town.isEmpty ? 'Kenya' : town} · top floor $floors',
           style: const TextStyle(color: AppColors.muted),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
+        ...unitsPerFloor.entries.map(
+          (e) => Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              'Floor ${e.key} (${UnitCode.letterForFloor(int.parse(e.key))}): ${e.value} units',
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         ...types.map(
           (t) => Padding(
             padding: const EdgeInsets.only(bottom: 10),

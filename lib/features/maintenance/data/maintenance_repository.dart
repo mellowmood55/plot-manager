@@ -136,6 +136,8 @@ class MaintenanceRepository {
     TicketSeverity severity = TicketSeverity.medium,
     bool blocksOccupancy = false,
     String? tenancyId,
+    String? accessNotes,
+    String? urgencyNote,
   }) async {
     final row = await _client
         .from('maintenance_tickets')
@@ -150,10 +152,28 @@ class MaintenanceRepository {
           'status': 'open',
           'reported_by': _client.auth.currentUser?.id,
           'blocks_occupancy': blocksOccupancy,
+          'access_notes': accessNotes?.trim(),
+          'urgency_note': urgencyNote?.trim(),
         })
         .select('*, units ( code )')
         .single();
     return MaintenanceTicket.fromJson(row);
+  }
+
+  Future<void> uploadTicketPhoto({
+    required String propertyId,
+    required String unitId,
+    required String ticketId,
+    required Uint8List bytes,
+    required String ext,
+  }) async {
+    final path =
+        '$propertyId/$unitId/${const Uuid().v4()}.$ext';
+    await _client.storage.from('ticket-photos').uploadBinary(path, bytes);
+    await _client.from('ticket_photos').insert({
+      'ticket_id': ticketId,
+      'storage_path': path,
+    });
   }
 
   Future<void> updateStatus(String ticketId, TicketStatus status) async {

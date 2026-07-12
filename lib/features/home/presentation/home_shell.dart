@@ -5,6 +5,7 @@ import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/features/auth/data/auth_repository.dart';
 import 'package:property_manager/features/properties/data/property_repository.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
+import 'package:property_manager/shared/widgets/glow_card.dart';
 
 class HomeShell extends ConsumerWidget {
   const HomeShell({super.key});
@@ -20,6 +21,11 @@ class HomeShell extends ConsumerWidget {
         appBar: AppBar(
           title: const Text('Building Pulse'),
           actions: [
+            IconButton(
+              tooltip: 'Alerts',
+              onPressed: () => context.push('/notifications'),
+              icon: const Icon(Icons.notifications_outlined),
+            ),
             IconButton(
               tooltip: 'Sign out',
               onPressed: () => ref.read(authRepositoryProvider).signOut(),
@@ -53,7 +59,7 @@ class HomeShell extends ConsumerWidget {
                 error: (_, _) => const SizedBox.shrink(),
               ),
               const SizedBox(height: 8),
-              SectionHeader(
+              const SectionHeader(
                 title: 'Your buildings',
                 subtitle: 'Collection & occupancy at a glance',
               ),
@@ -72,53 +78,41 @@ class HomeShell extends ConsumerWidget {
                   }
                   return Column(
                     children: items.map((p) {
-                      return InkWell(
+                      return GlowCard(
                         onTap: () => context.push('/properties/${p.id}'),
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface.withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: AppColors.accent.withValues(alpha: 0.2),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p.name,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleLarge
+                                  ?.copyWith(fontWeight: FontWeight.w800),
                             ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                p.name,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleLarge
-                                    ?.copyWith(fontWeight: FontWeight.w800),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                [
-                                  if (p.town != null && p.town!.isNotEmpty) p.town,
-                                  if (p.county != null && p.county!.isNotEmpty)
-                                    p.county,
-                                  '${p.floorsCount} floors',
-                                ].whereType<String>().join(' · '),
-                                style: const TextStyle(color: AppColors.muted),
-                              ),
-                              const SizedBox(height: 12),
-                              const Row(
-                                children: [
-                                  StatusChip(label: 'Open building'),
-                                  SizedBox(width: 8),
-                                  StatusChip(
-                                    label: 'Pulse',
-                                    color: AppColors.accent,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
+                            const SizedBox(height: 6),
+                            Text(
+                              [
+                                if (p.town != null && p.town!.isNotEmpty)
+                                  p.town,
+                                if (p.county != null && p.county!.isNotEmpty)
+                                  p.county,
+                                '${p.floorsCount} floors',
+                              ].whereType<String>().join(' · '),
+                              style: const TextStyle(color: AppColors.muted),
+                            ),
+                            const SizedBox(height: 12),
+                            const Wrap(
+                              spacing: 8,
+                              children: [
+                                StatusChip(label: 'Open building'),
+                                StatusChip(
+                                  label: 'Pulse',
+                                  color: AppColors.accent,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       );
                     }).toList(),
@@ -131,7 +125,7 @@ class HomeShell extends ConsumerWidget {
                 error: (e, _) => Padding(
                   padding: const EdgeInsets.only(top: 24),
                   child: Text(
-                    'Could not load properties.\n$e\n\nSet SUPABASE_URL and SUPABASE_ANON_KEY in .env, then run the SQL migration.',
+                    'Could not load properties.\n$e\n\nSet SUPABASE_URL and SUPABASE_ANON_KEY in .env, then run the SQL migrations.',
                     style: const TextStyle(color: AppColors.danger, height: 1.4),
                   ),
                 ),

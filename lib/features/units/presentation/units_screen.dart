@@ -6,11 +6,17 @@ import 'package:property_manager/core/utils/formatters.dart';
 import 'package:property_manager/features/units/data/unit_repository.dart';
 import 'package:property_manager/shared/models/enums.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
+import 'package:property_manager/shared/widgets/glow_card.dart';
 
 class UnitsScreen extends ConsumerWidget {
-  const UnitsScreen({super.key, required this.propertyId});
+  const UnitsScreen({
+    super.key,
+    required this.propertyId,
+    this.embedded = false,
+  });
 
   final String propertyId;
+  final bool embedded;
 
   Color _statusColor(UnitStatus s) {
     switch (s) {
@@ -32,7 +38,7 @@ class UnitsScreen extends ConsumerWidget {
     return PulseBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(title: const Text('Units')),
+        appBar: embedded ? null : AppBar(title: const Text('Units')),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => context.push('/properties/$propertyId/units/new'),
           backgroundColor: AppColors.accent,
@@ -69,45 +75,65 @@ class UnitsScreen extends ConsumerWidget {
                   ],
                 );
               }
-              return ListView.separated(
+              return ListView.builder(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
                 itemCount: list.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
                 itemBuilder: (context, i) {
                   final u = list[i];
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      u.code,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    subtitle: Text(
-                      'Floor ${u.floor} · ${u.unitType?.name ?? 'Type'} · ${formatKes(u.rentKes)}\n'
-                      '${u.activeTenantName ?? 'No tenant'} · ${unitConditionToDb(u.condition).replaceAll('_', ' ')}',
-                    ),
-                    isThreeLine: true,
-                    trailing: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                  return GlowCard(
+                    glowColor: _statusColor(u.status),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        StatusChip(
-                          label: unitStatusToDb(u.status).replaceAll('_', ' '),
-                          color: _statusColor(u.status),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                u.code,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 20,
+                                ),
+                              ),
+                            ),
+                            StatusChip(
+                              label: unitStatusToDb(u.status)
+                                  .replaceAll('_', ' '),
+                              color: _statusColor(u.status),
+                            ),
+                          ],
                         ),
-                        if (u.status == UnitStatus.occupied)
-                          TextButton(
-                            onPressed: () => context.push(
-                              '/properties/$propertyId/units/${u.id}/move-out',
-                            ),
-                            child: const Text('Move-out'),
-                          ),
-                        if (u.status == UnitStatus.vacant)
-                          TextButton(
-                            onPressed: () => context.push(
-                              '/properties/$propertyId/assign?unitId=${u.id}',
-                            ),
-                            child: const Text('Assign'),
-                          ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Floor ${u.floor} · ${u.unitType?.name ?? 'Type'} · ${formatKes(u.rentKes)}',
+                          style: const TextStyle(color: AppColors.muted),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${u.activeTenantName ?? 'No tenant'} · ${unitConditionToDb(u.condition).replaceAll('_', ' ')}',
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            if (u.status == UnitStatus.vacant)
+                              TextButton(
+                                onPressed: () => context.push(
+                                  '/properties/$propertyId/tenants/register?unitId=${u.id}',
+                                ),
+                                child: const Text('Register tenant'),
+                              ),
+                            if (u.status == UnitStatus.occupied)
+                              TextButton(
+                                onPressed: () => context.push(
+                                  '/properties/$propertyId/units/${u.id}/move-out',
+                                ),
+                                child: const Text('Move-out'),
+                              ),
+                          ],
+                        ),
                       ],
                     ),
                   );

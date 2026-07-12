@@ -6,11 +6,17 @@ import 'package:property_manager/features/rent/data/rent_repository.dart';
 import 'package:property_manager/shared/models/enums.dart';
 import 'package:property_manager/shared/models/models.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
+import 'package:property_manager/shared/widgets/glow_card.dart';
 
 class RentScreen extends ConsumerStatefulWidget {
-  const RentScreen({super.key, required this.propertyId});
+  const RentScreen({
+    super.key,
+    required this.propertyId,
+    this.embedded = false,
+  });
 
   final String propertyId;
+  final bool embedded;
 
   @override
   ConsumerState<RentScreen> createState() => _RentScreenState();
@@ -100,21 +106,31 @@ class _RentScreenState extends ConsumerState<RentScreen>
     return PulseBackground(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: const Text('Rent ledger'),
-          actions: [
-            TextButton(
-              onPressed: _generating ? null : _generate,
-              child: _generating
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Generate month'),
-            ),
-          ],
-        ),
+        appBar: widget.embedded
+            ? null
+            : AppBar(
+                title: const Text('Rent ledger'),
+                actions: [
+                  TextButton(
+                    onPressed: _generating ? null : _generate,
+                    child: _generating
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Generate month'),
+                  ),
+                ],
+              ),
+        floatingActionButton: widget.embedded
+            ? FloatingActionButton.extended(
+                onPressed: _generating ? null : _generate,
+                backgroundColor: AppColors.accent,
+                foregroundColor: const Color(0xFF1A1200),
+                label: Text(_generating ? '…' : 'Generate month'),
+              )
+            : null,
         body: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(invoicesProvider(widget.propertyId));
@@ -146,10 +162,9 @@ class _RentScreenState extends ConsumerState<RentScreen>
                   ],
                 );
               }
-              return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+              return ListView.builder(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
                 itemCount: list.length,
-                separatorBuilder: (_, _) => const Divider(),
                 itemBuilder: (context, i) {
                   final inv = list[i];
                   return ScaleTransition(
@@ -159,24 +174,32 @@ class _RentScreenState extends ConsumerState<RentScreen>
                         curve: Curves.easeOutBack,
                       ),
                     ),
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        '${inv.unitCode ?? 'Unit'} · ${inv.tenantName ?? 'Tenant'}',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      subtitle: Text(
-                        '${monthLabel(inv.periodYear, inv.periodMonth)}\n'
-                        '${formatKes(inv.amountPaidKes)} / ${formatKes(inv.amountKes)}',
-                      ),
-                      isThreeLine: true,
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                    child: GlowCard(
+                      glowColor: _statusColor(inv.status),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          StatusChip(
-                            label: inv.status.name,
-                            color: _statusColor(inv.status),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${inv.unitCode ?? 'Unit'} · ${inv.tenantName ?? 'Tenant'}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              StatusChip(
+                                label: inv.status.name,
+                                color: _statusColor(inv.status),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${monthLabel(inv.periodYear, inv.periodMonth)}\n'
+                            '${formatKes(inv.amountPaidKes)} / ${formatKes(inv.amountKes)}',
+                            style: const TextStyle(color: AppColors.muted),
                           ),
                           if (inv.status != InvoiceStatus.paid)
                             TextButton(

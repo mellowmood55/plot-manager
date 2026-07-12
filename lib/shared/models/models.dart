@@ -34,6 +34,8 @@ class Property {
     this.town,
     this.paybill,
     this.tillNumber,
+    this.unitsPerFloor = const {},
+    this.unitCodeFormat = 'LETTER-###',
   });
 
   final String id;
@@ -45,8 +47,19 @@ class Property {
   final String? town;
   final String? paybill;
   final String? tillNumber;
+  final Map<String, int> unitsPerFloor;
+  final String unitCodeFormat;
+
+  int capacityForFloor(int floor) => unitsPerFloor['$floor'] ?? 999;
 
   factory Property.fromJson(Map<String, dynamic> json) {
+    Map<String, int> perFloor = {};
+    final raw = json['units_per_floor'];
+    if (raw is Map) {
+      perFloor = raw.map(
+        (k, v) => MapEntry(k.toString(), (v as num).toInt()),
+      );
+    }
     return Property(
       id: json['id'] as String,
       ownerId: json['owner_id'] as String,
@@ -57,6 +70,9 @@ class Property {
       town: json['town'] as String?,
       paybill: json['paybill'] as String?,
       tillNumber: json['till_number'] as String?,
+      unitsPerFloor: perFloor,
+      unitCodeFormat:
+          (json['unit_code_format'] as String?) ?? 'LETTER-###',
     );
   }
 }
@@ -270,6 +286,8 @@ class MaintenanceTicket {
     this.tenancyId,
     this.unitCode,
     this.createdAt,
+    this.accessNotes,
+    this.urgencyNote,
   });
 
   final String id;
@@ -285,6 +303,8 @@ class MaintenanceTicket {
   final String? tenancyId;
   final String? unitCode;
   final DateTime? createdAt;
+  final String? accessNotes;
+  final String? urgencyNote;
 
   factory MaintenanceTicket.fromJson(Map<String, dynamic> json) {
     String? unitCode;
@@ -310,6 +330,8 @@ class MaintenanceTicket {
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'] as String)
           : null,
+      accessNotes: json['access_notes'] as String?,
+      urgencyNote: json['urgency_note'] as String?,
     );
   }
 }

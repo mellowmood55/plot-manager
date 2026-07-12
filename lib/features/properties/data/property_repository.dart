@@ -59,6 +59,8 @@ class PropertyRepository {
     String? paybill,
     String? tillNumber,
     required List<UnitTypeDraft> unitTypes,
+    Map<String, int>? unitsPerFloor,
+    String unitCodeFormat = 'LETTER-###',
   }) async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) {
@@ -86,6 +88,11 @@ class PropertyRepository {
       });
     }
 
+    final perFloor = unitsPerFloor ??
+        {
+          for (var f = 0; f <= floorsCount; f++) '$f': 4,
+        };
+
     final propertyRow = await _client
         .from('properties')
         .insert({
@@ -97,6 +104,8 @@ class PropertyRepository {
           'town': town?.trim(),
           'paybill': paybill?.trim(),
           'till_number': tillNumber?.trim(),
+          'units_per_floor': perFloor,
+          'unit_code_format': unitCodeFormat,
         })
         .select()
         .single();
