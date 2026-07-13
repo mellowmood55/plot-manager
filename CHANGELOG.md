@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- README: full deploy steps for `create-tenant-account` Edge Function (CLI link, secrets, verify)
+
 ### Fixed
 
 - Units list overflow (ListTile trailing) replaced with GlowCard rows
