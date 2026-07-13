@@ -23,13 +23,7 @@ copy .env.example .env
 
 Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` from Project Settings → API.
 
-4. (Recommended) Deploy tenant Auth provisioning:
-
-```bash
-supabase functions deploy create-tenant-account
-```
-
-Without this, tenant registry still links a vacant unit (fallback) but will not create a login until the function is deployed.
+4. (Recommended) Deploy tenant Auth provisioning — see [Deploy create-tenant-account](#deploy-create-tenant-account) below.
 
 5. Run:
 
@@ -37,6 +31,48 @@ Without this, tenant registry still links a vacant unit (fallback) but will not 
 flutter pub get
 flutter run
 ```
+
+## Deploy create-tenant-account
+
+The Edge Function at `supabase/functions/create-tenant-account/` creates a Supabase Auth user when a landlord registers a tenant (email login; initial password = phone digits). Without it, tenant registry still links a vacant unit (fallback) but will not create a login.
+
+### Prerequisites
+
+1. Install the [Supabase CLI](https://supabase.com/docs/guides/cli).
+2. From the repo root (`plot-manager`), log in and link your project:
+
+```bash
+supabase login
+supabase link --project-ref YOUR_PROJECT_REF
+```
+
+`YOUR_PROJECT_REF` is in the dashboard URL: `https://supabase.com/dashboard/project/<project-ref>`.
+
+### Deploy
+
+```bash
+supabase functions deploy create-tenant-account
+```
+
+### Secrets / environment
+
+The function reads `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_ANON_KEY`. On hosted Supabase these are normally injected automatically for Edge Functions.
+
+If something is missing after deploy, set them (values from **Project Settings → API**):
+
+```bash
+supabase secrets set SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+supabase secrets set SUPABASE_ANON_KEY=your_anon_key
+supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
+```
+
+Never put the service role key in the Flutter app or `.env`.
+
+### Verify
+
+1. Confirm the function appears under **Edge Functions** in the Supabase dashboard.
+2. In the app: register a tenant on a vacant unit with email + phone (≥6 digits).
+3. That should create an Auth user; initial password = digits from the phone.
 
 ## Key flows
 
