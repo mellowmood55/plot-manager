@@ -141,7 +141,7 @@ class _AssignTenantScreenState extends ConsumerState<AssignTenantScreen> {
                       const SizedBox(height: 16),
                       Text(
                         'Lease rent: ${formatKes(_unit!.rentKes)}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
                           color: AppColors.accentGreen,

@@ -3,11 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/features/maintenance/data/maintenance_repository.dart';
-import 'package:property_manager/features/units/data/unit_repository.dart';
 import 'package:property_manager/shared/models/enums.dart';
-import 'package:property_manager/shared/models/models.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
 import 'package:property_manager/shared/widgets/glow_card.dart';
+import 'package:property_manager/shared/widgets/tab_search_field.dart';
 
 class MaintenanceBoardScreen extends ConsumerStatefulWidget {
   const MaintenanceBoardScreen({
@@ -27,6 +26,13 @@ class MaintenanceBoardScreen extends ConsumerStatefulWidget {
 class _MaintenanceBoardScreenState
     extends ConsumerState<MaintenanceBoardScreen> {
   TicketStatus? _filter;
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Color _colorFor(TicketStatus s) {
     switch (s) {
@@ -38,29 +44,8 @@ class _MaintenanceBoardScreenState
       case TicketStatus.done:
       case TicketStatus.verified:
         return AppColors.accentGreen;
-    }
-  }
-
-  Future<void> _advance(MaintenanceTicket ticket) async {
-    final next = switch (ticket.status) {
-      TicketStatus.open => TicketStatus.assigned,
-      TicketStatus.assigned => TicketStatus.inProgress,
-      TicketStatus.inProgress => TicketStatus.done,
-      TicketStatus.done => TicketStatus.verified,
-      TicketStatus.verified => TicketStatus.verified,
-    };
-    try {
-      await ref.read(maintenanceRepositoryProvider).updateStatus(ticket.id, next);
-      ref.invalidate(ticketsProvider(widget.propertyId));
-      ref.invalidate(unitsProvider(widget.propertyId));
-      if (mounted) {
-        showAppSnack(
-          context,
-          'Status → ${ticketStatusToDb(next).replaceAll('_', ' ')}',
-        );
-      }
-    } catch (e) {
-      if (mounted) showAppSnack(context, e.toString(), error: true);
+      case TicketStatus.cancelled:
+        return AppColors.muted;
     }
   }
 
@@ -73,16 +58,26 @@ class _MaintenanceBoardScreenState
         backgroundColor: Colors.transparent,
         appBar: widget.embedded ? null : AppBar(title: const Text('Maintenance')),
         floatingActionButton: FloatingActionButton.extended(
+          heroTag: 'fab-maintenance-${widget.propertyId}',
           onPressed: () => context.push(
             '/properties/${widget.propertyId}/maintenance/new',
           ),
           backgroundColor: AppColors.accent,
-          foregroundColor: const Color(0xFF1A1200),
+          foregroundColor: AppColors.onAccent,
           icon: const Icon(Icons.add),
           label: const Text('Ticket'),
         ),
         body: Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: TabSearchField(
+                controller: _search,
+                hintText: 'Search tickets…',
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            const SizedBox(height: 8),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -125,16 +120,32 @@ class _MaintenanceBoardScreenState
                     ],
                   ),
                   data: (list) {
-                    final filtered = _filter == null
+                    final q = _search.text.trim().toLowerCase();
+                    var filtered = _filter == null
                         ? list
                         : list.where((t) => t.status == _filter).toList();
+                    if (q.isNotEmpty) {
+                      filtered = filtered.where((t) {
+                        final hay = [
+                          t.title,
+                          t.category,
+                          t.locationLabel,
+                          t.severity.name,
+                          ticketStatusToDb(t.status),
+                          t.description ?? '',
+                        ].join(' ').toLowerCase();
+                        return hay.contains(q);
+                      }).toList();
+                    }
                     if (filtered.isEmpty) {
                       return ListView(
-                        children: const [
+                        children: [
                           SizedBox(height: 80),
                           Center(
                             child: Text(
-                              'No tickets',
+                              list.isEmpty
+                                  ? 'No tickets'
+                                  : 'No tickets match your search',
                               style: TextStyle(color: AppColors.muted),
                             ),
                           ),
@@ -148,6 +159,9 @@ class _MaintenanceBoardScreenState
                         final t = filtered[i];
                         return GlowCard(
                           glowColor: _colorFor(t.status),
+                          onTap: () => context.push(
+                            '/properties/${widget.propertyId}/maintenance/${t.id}/detail',
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -157,7 +171,7 @@ class _MaintenanceBoardScreenState
                                   Expanded(
                                     child: Text(
                                       t.title,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 17,
                                       ),
@@ -172,24 +186,15 @@ class _MaintenanceBoardScreenState
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                '${t.unitCode ?? t.unitId} · ${t.category} · ${t.severity.name}'
-                                '${t.blocksOccupancy ? ' · blocks letting' : ''}',
-                                style: const TextStyle(color: AppColors.muted),
+                                '${t.locationLabel} · ${t.category} · ${t.severity.name}'
+                                '${t.blocksOccupancy ? ' · blocks letting' : ''}'
+                                '${t.contractorName != null ? ' · ${t.contractorName}' : ''}',
+                                style: TextStyle(color: AppColors.muted),
                               ),
                               if (t.description != null &&
                                   t.description!.isNotEmpty) ...[
                                 const SizedBox(height: 6),
                                 Text(t.description!),
-                              ],
-                              if (t.status != TicketStatus.verified) ...[
-                                const SizedBox(height: 8),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: TextButton(
-                                    onPressed: () => _advance(t),
-                                    child: const Text('Advance status'),
-                                  ),
-                                ),
                               ],
                             ],
                           ),

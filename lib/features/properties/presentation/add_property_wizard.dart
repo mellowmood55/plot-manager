@@ -20,6 +20,8 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
   final _pageController = PageController();
   int _step = 0;
   bool _loading = false;
+  bool _advancing = false;
+  bool _uniformCapacity = true;
 
   final _name = TextEditingController();
   final _address = TextEditingController();
@@ -36,6 +38,7 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
   final List<UnitTypeDraft> _types = [
     UnitTypeDraft(name: 'Bedsitter', rentKes: 12000),
     UnitTypeDraft(name: '1 Bedroom', rentKes: 18000),
+    UnitTypeDraft(name: '2 Bedroom', rentKes: 28000),
   ];
 
   @override
@@ -70,13 +73,20 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
 
   Map<String, int> _buildUnitsPerFloor() {
     _syncFloorCaps();
+    if (_uniformCapacity) {
+      final floors = int.tryParse(_floors.text) ?? 0;
+      final def = int.tryParse(_defaultPerFloor.text) ?? 4;
+      return {for (var f = 0; f <= floors; f++) '$f': def};
+    }
     return {
       for (final e in _floorCaps.entries)
         '${e.key}': int.tryParse(e.value.text) ?? 4,
     };
   }
 
-  void _next() {
+  Future<void> _next() async {
+    if (_advancing || _loading) return;
+
     if (_step == 0) {
       if (_name.text.trim().isEmpty) {
         showAppSnack(context, 'Property name is required', error: true);
@@ -87,16 +97,47 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
         showAppSnack(context, 'Enter a valid floors count', error: true);
         return;
       }
-      _syncFloorCaps();
-    }
-    if (_step == 1) {
-      final caps = _buildUnitsPerFloor();
-      if (caps.values.any((v) => v < 1)) {
-        showAppSnack(context, 'Each floor needs at least 1 unit slot', error: true);
+      final available = await ref
+          .read(propertyRepositoryProvider)
+          .isNameAvailable(_name.text);
+      if (!mounted) return;
+      if (!available) {
+        final suggestion = await ref
+            .read(propertyRepositoryProvider)
+            .suggestUniqueName(_name.text);
+        if (!mounted) return;
+        setState(() => _name.text = suggestion);
+        showAppSnack(
+          context,
+          'That property name already exists. Suggested: $suggestion',
+          error: true,
+        );
         return;
       }
-    }
-    if (_step == 2) {
+      _syncFloorCaps();
+    } else if (_step == 1) {
+      if (_uniformCapacity) {
+        final def = int.tryParse(_defaultPerFloor.text) ?? 0;
+        if (def < 1) {
+          showAppSnack(
+            context,
+            'Units per floor must be at least 1',
+            error: true,
+          );
+          return;
+        }
+      } else {
+        final caps = _buildUnitsPerFloor();
+        if (caps.values.any((v) => v < 1)) {
+          showAppSnack(
+            context,
+            'Each floor needs at least 1 unit slot',
+            error: true,
+          );
+          return;
+        }
+      }
+    } else if (_step == 2) {
       if (_types.isEmpty ||
           _types.any((t) => t.name.trim().isEmpty || t.rentKes <= 0)) {
         showAppSnack(
@@ -107,30 +148,73 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
         return;
       }
     }
-    if (_step < 3) {
-      setState(() => _step++);
-      _pageController.nextPage(
+
+    if (_step >= 3) return;
+
+    setState(() {
+      _advancing = true;
+      _step++;
+    });
+    try {
+      await _pageController.animateToPage(
+        _step,
         duration: const Duration(milliseconds: 280),
         curve: Curves.easeOutCubic,
       );
+    } finally {
+      if (mounted) setState(() => _advancing = false);
     }
   }
 
-  void _back() {
+  Future<void> _back() async {
+    if (_advancing) return;
     if (_step == 0) {
       context.pop();
       return;
     }
-    setState(() => _step--);
-    _pageController.previousPage(
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
+    setState(() {
+      _advancing = true;
+      _step--;
+    });
+    try {
+      await _pageController.animateToPage(
+        _step,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      if (mounted) setState(() => _advancing = false);
+    }
   }
 
   Future<void> _submit() async {
     setState(() => _loading = true);
     try {
+      final available = await ref
+          .read(propertyRepositoryProvider)
+          .isNameAvailable(_name.text);
+      if (!available) {
+        final suggestion = await ref
+            .read(propertyRepositoryProvider)
+            .suggestUniqueName(_name.text);
+        if (!mounted) return;
+        setState(() {
+          _name.text = suggestion;
+          _loading = false;
+          _step = 0;
+        });
+        await _pageController.animateToPage(0,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut);
+        if (!mounted) return;
+        showAppSnack(
+          context,
+          'That property name already exists. Suggested: $suggestion',
+          error: true,
+        );
+        return;
+      }
+
       final property =
           await ref.read(propertyRepositoryProvider).createPropertyWithUnitTypes(
                 name: _name.text,
@@ -147,7 +231,7 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
       ref.invalidate(propertiesProvider);
       if (mounted) {
         showAppSnack(context, 'Property registered');
-        context.go('/properties/${property.id}');
+        context.pushReplacement('/properties/${property.id}');
       }
     } catch (e) {
       if (mounted) showAppSnack(context, e.toString(), error: true);
@@ -194,6 +278,18 @@ class _AddPropertyWizardState extends ConsumerState<AddPropertyWizard> {
                     floorsController: _floors,
                     defaultPerFloor: _defaultPerFloor,
                     floorCaps: _floorCaps,
+                    uniform: _uniformCapacity,
+                    onModeChanged: (uniform) {
+                      setState(() => _uniformCapacity = uniform);
+                      if (!uniform) {
+                        final def = _defaultPerFloor.text;
+                        _syncFloorCaps();
+                        for (final c in _floorCaps.values) {
+                          c.text = def;
+                        }
+                        setState(() {});
+                      }
+                    },
                     onApplyDefault: () {
                       final def = _defaultPerFloor.text;
                       for (final c in _floorCaps.values) {
@@ -310,6 +406,8 @@ class _CapacityStep extends StatelessWidget {
     required this.floorsController,
     required this.defaultPerFloor,
     required this.floorCaps,
+    required this.uniform,
+    required this.onModeChanged,
     required this.onApplyDefault,
     required this.onRebuild,
   });
@@ -317,6 +415,8 @@ class _CapacityStep extends StatelessWidget {
   final TextEditingController floorsController;
   final TextEditingController defaultPerFloor;
   final Map<int, TextEditingController> floorCaps;
+  final bool uniform;
+  final ValueChanged<bool> onModeChanged;
   final VoidCallback onApplyDefault;
   final VoidCallback onRebuild;
 
@@ -342,63 +442,111 @@ class _CapacityStep extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 'Examples: ${UnitCode.format('A', 1)}, ${UnitCode.format('B', 1)}, ${UnitCode.format(UnitCode.letterForFloor(floors), 1)}',
-                style: const TextStyle(color: AppColors.muted),
+                style: TextStyle(color: AppColors.muted),
               ),
             ],
           ),
         ),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: defaultPerFloor,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(labelText: 'Default units / floor'),
-                onChanged: (_) => onRebuild(),
+        const SizedBox(height: 4),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(
+                value: true,
+                label: Text('Uniform'),
+                icon: Icon(Icons.grid_view_rounded),
               ),
-            ),
-            const SizedBox(width: 12),
-            ElevatedButton(
-              onPressed: onApplyDefault,
-              child: const Text('Apply all'),
-            ),
-          ],
+              ButtonSegment(
+                value: false,
+                label: Text('Custom'),
+                icon: Icon(Icons.tune_rounded),
+              ),
+            ],
+            selected: {uniform},
+            onSelectionChanged: (s) => onModeChanged(s.first),
+          ),
         ),
-        const SizedBox(height: 16),
-        ...List.generate(floors + 1, (f) {
-          final c = floorCaps[f];
-          if (c == null) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => onRebuild());
-            return const SizedBox.shrink();
-          }
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: GlowCard(
-              margin: EdgeInsets.zero,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Floor $f · letter ${UnitCode.letterForFloor(f)}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 88,
-                    child: TextField(
-                      controller: c,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(labelText: 'Max'),
-                    ),
-                  ),
-                ],
-              ),
+        const SizedBox(height: 12),
+        if (uniform) ...[
+          TextField(
+            controller: defaultPerFloor,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(
+              labelText: 'Units per floor (all floors)',
+              helperText: 'Every floor gets this many unit slots',
             ),
-          );
-        }),
+            onChanged: (_) => onRebuild(),
+          ),
+          const SizedBox(height: 12),
+          GlowCard(
+            margin: EdgeInsets.zero,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Text(
+              'Floors 0–$floors · ${int.tryParse(defaultPerFloor.text) ?? 0} units each '
+              '(${(int.tryParse(defaultPerFloor.text) ?? 0) * (floors + 1)} total slots)',
+              style: TextStyle(color: AppColors.muted),
+            ),
+          ),
+        ] else ...[
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: defaultPerFloor,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration:
+                      const InputDecoration(labelText: 'Default units / floor'),
+                  onChanged: (_) => onRebuild(),
+                ),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton(
+                onPressed: onApplyDefault,
+                child: const Text('Apply all'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          ...List.generate(floors + 1, (f) {
+            final c = floorCaps[f];
+            if (c == null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) => onRebuild());
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: GlowCard(
+                margin: EdgeInsets.zero,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Floor $f · letter ${UnitCode.letterForFloor(f)}',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 88,
+                      child: TextField(
+                        controller: c,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly
+                        ],
+                        decoration: const InputDecoration(labelText: 'Max'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
       ],
     );
   }
@@ -445,7 +593,7 @@ class _UnitTypesStep extends StatelessWidget {
                                 types.removeAt(i);
                                 onChanged();
                               },
-                        icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                        icon: Icon(Icons.delete_outline, color: AppColors.danger),
                       ),
                     ],
                   ),
@@ -511,7 +659,7 @@ class _ConfirmStep extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           '${town.isEmpty ? 'Kenya' : town} · top floor $floors',
-          style: const TextStyle(color: AppColors.muted),
+          style: TextStyle(color: AppColors.muted),
         ),
         const SizedBox(height: 16),
         ...unitsPerFloor.entries.map(
@@ -529,10 +677,10 @@ class _ConfirmStep extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(t.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(t.name, style: TextStyle(fontWeight: FontWeight.w700)),
                 Text(
                   formatKes(t.rentKes),
-                  style: const TextStyle(color: AppColors.accentGreen),
+                  style: TextStyle(color: AppColors.accentGreen),
                 ),
               ],
             ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
+import 'package:property_manager/core/theme/theme_mode_provider.dart';
 import 'package:property_manager/features/auth/data/auth_repository.dart';
 import 'package:property_manager/features/properties/data/property_repository.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
@@ -22,6 +23,17 @@ class HomeShell extends ConsumerWidget {
           title: const Text('Building Pulse'),
           actions: [
             IconButton(
+              tooltip: ref.watch(themeModeProvider) == ThemeMode.light
+                  ? 'Switch to dark'
+                  : 'Switch to light',
+              onPressed: () => ref.read(themeModeProvider.notifier).toggle(),
+              icon: Icon(
+                ref.watch(themeModeProvider) == ThemeMode.light
+                    ? Icons.dark_mode_outlined
+                    : Icons.light_mode_outlined,
+              ),
+            ),
+            IconButton(
               tooltip: 'Alerts',
               onPressed: () => context.push('/notifications'),
               icon: const Icon(Icons.notifications_outlined),
@@ -34,9 +46,10 @@ class HomeShell extends ConsumerWidget {
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(
+          heroTag: 'fab-home-add-property',
           onPressed: () => context.push('/properties/new'),
           backgroundColor: AppColors.accent,
-          foregroundColor: const Color(0xFF1A1200),
+          foregroundColor: AppColors.onAccent,
           icon: const Icon(Icons.add),
           label: const Text('Add property'),
         ),
@@ -67,7 +80,7 @@ class HomeShell extends ConsumerWidget {
               properties.when(
                 data: (items) {
                   if (items.isEmpty) {
-                    return const Padding(
+                    return Padding(
                       padding: EdgeInsets.only(top: 48),
                       child: Text(
                         'No properties yet.\nRegister a building and set unit-type rents.',
@@ -99,10 +112,10 @@ class HomeShell extends ConsumerWidget {
                                   p.county,
                                 '${p.floorsCount} floors',
                               ].whereType<String>().join(' · '),
-                              style: const TextStyle(color: AppColors.muted),
+                              style: TextStyle(color: AppColors.muted),
                             ),
                             const SizedBox(height: 12),
-                            const Wrap(
+                            Wrap(
                               spacing: 8,
                               children: [
                                 StatusChip(label: 'Open building'),
@@ -126,7 +139,7 @@ class HomeShell extends ConsumerWidget {
                   padding: const EdgeInsets.only(top: 24),
                   child: Text(
                     'Could not load properties.\n$e\n\nSet SUPABASE_URL and SUPABASE_ANON_KEY in .env, then run the SQL migrations.',
-                    style: const TextStyle(color: AppColors.danger, height: 1.4),
+                    style: TextStyle(color: AppColors.danger, height: 1.4),
                   ),
                 ),
               ),

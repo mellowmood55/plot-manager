@@ -75,6 +75,32 @@ Deno.serve(async (req) => {
       return json({ error: "Unit is not vacant" }, 400);
     }
 
+    const nationalId = String(body.national_id ?? "").trim();
+
+    const { data: existingTenants } = await admin
+      .from("tenants")
+      .select("phone, national_id")
+      .eq("property_id", propertyId);
+
+    if (
+      (existingTenants ?? []).some(
+        (t: { phone?: string }) =>
+          String(t.phone ?? "").trim().toLowerCase() === phone.toLowerCase(),
+      )
+    ) {
+      return json({ error: "That phone number is already registered" }, 409);
+    }
+    if (
+      nationalId &&
+      (existingTenants ?? []).some(
+        (t: { national_id?: string | null }) =>
+          String(t.national_id ?? "").trim().toLowerCase() ===
+          nationalId.toLowerCase(),
+      )
+    ) {
+      return json({ error: "That national ID is already registered" }, 409);
+    }
+
     const password = phone.replace(/[^0-9]/g, "");
     if (password.length < 6) {
       return json({
@@ -116,7 +142,7 @@ Deno.serve(async (req) => {
         phone,
         email,
         alt_phone: body.alt_phone ?? null,
-        national_id: body.national_id ?? null,
+        national_id: nationalId || null,
         next_of_kin_name: body.next_of_kin_name ?? null,
         next_of_kin_phone: body.next_of_kin_phone ?? null,
       })

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/features/maintenance/data/maintenance_repository.dart';
 import 'package:property_manager/features/tenants/data/tenant_onboarding_repository.dart';
 import 'package:property_manager/features/units/data/unit_repository.dart';
@@ -28,6 +29,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   final _access = TextEditingController();
   final _urgency = TextEditingController();
   Unit? _unit;
+  TicketScope _scope = TicketScope.unit;
   String _category = 'plumbing';
   TicketSeverity _severity = TicketSeverity.medium;
   bool _blocks = false;
@@ -68,15 +70,21 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   }
 
   Future<void> _submit() async {
-    if (_unit == null || _title.text.trim().isEmpty) {
-      showAppSnack(context, 'Unit and title are required', error: true);
+    final isUnitScope = _scope == TicketScope.unit;
+    if (_title.text.trim().isEmpty || (isUnitScope && _unit == null)) {
+      showAppSnack(
+        context,
+        isUnitScope ? 'Unit and title are required' : 'Title is required',
+        error: true,
+      );
       return;
     }
     setState(() => _loading = true);
     try {
       final ticket = await ref.read(maintenanceRepositoryProvider).createTicket(
             propertyId: widget.propertyId,
-            unitId: _unit!.id,
+            scope: _scope,
+            unitId: isUnitScope ? _unit!.id : null,
             category: _category,
             title: _title.text,
             description: _description.text,
@@ -85,10 +93,11 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
             accessNotes: _access.text,
             urgencyNote: _urgency.text,
           );
+      final photoFolder = isUnitScope ? _unit!.id : 'common';
       for (final bytes in _photos) {
         await ref.read(maintenanceRepositoryProvider).uploadTicketPhoto(
               propertyId: widget.propertyId,
-              unitId: _unit!.id,
+              unitId: photoFolder,
               ticketId: ticket.id,
               bytes: bytes,
               ext: 'jpg',
@@ -97,7 +106,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       await NotificationRepository(ref.read(supabaseClientProvider)).create(
         type: 'ticket_created',
         title: 'Maintenance: ${_title.text.trim()}',
-        body: '${_unit!.code} · $_category',
+        body: '${isUnitScope ? _unit!.code : 'Common area'} · $_category',
         propertyId: widget.propertyId,
       );
       ref.invalidate(ticketsProvider(widget.propertyId));
@@ -128,21 +137,49 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
-                DropdownButtonFormField<Unit>(
-                  // ignore: deprecated_member_use
-                  value: _unit,
-                  decoration: const InputDecoration(labelText: 'Unit'),
-                  items: list
-                      .map(
-                        (u) => DropdownMenuItem(
-                          value: u,
-                          child: Text(u.code),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setState(() => _unit = v),
+                SegmentedButton<TicketScope>(
+                  segments: const [
+                    ButtonSegment(
+                      value: TicketScope.unit,
+                      label: Text('Unit issue'),
+                      icon: Icon(Icons.meeting_room_outlined),
+                    ),
+                    ButtonSegment(
+                      value: TicketScope.common,
+                      label: Text('Common area'),
+                      icon: Icon(Icons.apartment_outlined),
+                    ),
+                  ],
+                  selected: {_scope},
+                  onSelectionChanged: (s) =>
+                      setState(() => _scope = s.first),
                 ),
                 const SizedBox(height: 12),
+                if (_scope == TicketScope.unit) ...[
+                  DropdownButtonFormField<Unit>(
+                    // ignore: deprecated_member_use
+                    value: _unit,
+                    decoration: const InputDecoration(labelText: 'Unit'),
+                    items: list
+                        .map(
+                          (u) => DropdownMenuItem(
+                            value: u,
+                            child: Text(u.code),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => setState(() => _unit = v),
+                  ),
+                  const SizedBox(height: 12),
+                ] else ...[
+                  Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Common-area tickets are not tied to a unit (e.g. corridor lights, gate, water tank).',
+                      style: TextStyle(color: AppColors.muted),
+                    ),
+                  ),
+                ],
                 DropdownButtonFormField<String>(
                   // ignore: deprecated_member_use
                   value: _category,

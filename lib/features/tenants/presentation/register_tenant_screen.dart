@@ -70,6 +70,30 @@ class _RegisterTenantScreenState extends ConsumerState<RegisterTenantScreen> {
       );
       return;
     }
+
+    final repo = ref.read(tenantRepositoryProvider);
+    if (!await repo.isPhoneAvailable(widget.propertyId, _phone.text)) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          'That phone number is already registered',
+          error: true,
+        );
+      }
+      return;
+    }
+    if (_id.text.trim().isNotEmpty &&
+        !await repo.isNationalIdAvailable(widget.propertyId, _id.text)) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          'That national ID is already registered',
+          error: true,
+        );
+      }
+      return;
+    }
+
     setState(() => _loading = true);
     try {
       await ref.read(tenantOnboardingProvider).registerTenantWithAccount(

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/features/auth/data/auth_repository.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
+import 'package:property_manager/shared/widgets/password_field.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -27,6 +28,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
     setState(() => _loading = true);
     try {
       await ref.read(authRepositoryProvider).signIn(
@@ -72,15 +74,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   TextFormField(
                     controller: _email,
                     keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(labelText: 'Email'),
                     validator: (v) =>
                         v != null && v.contains('@') ? null : 'Enter a valid email',
                   ),
                   const SizedBox(height: 12),
-                  TextFormField(
+                  PasswordField(
                     controller: _password,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password'),
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => _loading ? null : _submit(),
                     validator: (v) =>
                         v != null && v.length >= 6 ? null : 'Min 6 characters',
                   ),

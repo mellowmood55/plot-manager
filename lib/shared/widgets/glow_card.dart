@@ -7,29 +7,31 @@ class GlowCard extends StatelessWidget {
     required this.child,
     this.onTap,
     this.padding = const EdgeInsets.all(16),
-    this.glowColor = AppColors.accentGreen,
+    this.glowColor,
     this.margin = const EdgeInsets.only(bottom: 12),
   });
 
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
-  final Color glowColor;
+  final Color? glowColor;
   final EdgeInsetsGeometry margin;
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final glow = glowColor ?? colors.accentGreen;
     final card = Container(
       width: double.infinity,
       margin: margin,
       padding: padding,
       decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.92),
+        color: colors.surface.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: glowColor.withValues(alpha: 0.28)),
+        border: Border.all(color: glow.withValues(alpha: 0.28)),
         boxShadow: [
           BoxShadow(
-            color: glowColor.withValues(alpha: 0.18),
+            color: glow.withValues(alpha: 0.18),
             blurRadius: 18,
             spreadRadius: 0,
             offset: const Offset(0, 4),

@@ -4,13 +4,17 @@ enum UnitStatus { vacant, occupied, underMaintenance, reserved }
 
 enum UnitCondition { excellent, good, fair, poor, needsRepair }
 
-enum TicketStatus { open, assigned, inProgress, done, verified }
+enum TicketStatus { open, assigned, inProgress, done, verified, cancelled }
 
 enum TicketSeverity { low, medium, high }
 
 enum InspectionEvent { moveIn, moveOut, adhoc }
 
 enum InvoiceStatus { pending, partial, paid, overdue, cancelled }
+
+enum SubmissionStatus { pending, confirmed, rejected }
+
+enum TicketScope { unit, common }
 
 AppRole appRoleFromString(String value) {
   return AppRole.values.firstWhere(
@@ -65,6 +69,8 @@ TicketStatus ticketStatusFromString(String value) {
   switch (value) {
     case 'in_progress':
       return TicketStatus.inProgress;
+    case 'cancelled':
+      return TicketStatus.cancelled;
     default:
       return TicketStatus.values.firstWhere(
         (e) => e.name == value,
@@ -115,6 +121,20 @@ InvoiceStatus invoiceStatusFromString(String value) {
   return InvoiceStatus.values.firstWhere(
     (e) => e.name == value,
     orElse: () => InvoiceStatus.pending,
+  );
+}
+
+SubmissionStatus submissionStatusFromString(String value) {
+  return SubmissionStatus.values.firstWhere(
+    (e) => e.name == value,
+    orElse: () => SubmissionStatus.pending,
+  );
+}
+
+TicketScope ticketScopeFromString(String value) {
+  return TicketScope.values.firstWhere(
+    (e) => e.name == value,
+    orElse: () => TicketScope.unit,
   );
 }
 

@@ -142,7 +142,7 @@ class _MoveOutInspectionScreenState
               ),
             ),
             if (_damages.isEmpty)
-              const Text(
+              Text(
                 'No damages. Unit can return to vacant after vacate.',
                 style: TextStyle(color: AppColors.muted),
               ),
@@ -188,7 +188,7 @@ class _MoveOutInspectionScreenState
                         ),
                         IconButton(
                           onPressed: () => setState(() => _damages.removeAt(i)),
-                          icon: const Icon(Icons.delete_outline,
+                          icon: Icon(Icons.delete_outline,
                               color: AppColors.danger),
                         ),
                       ],

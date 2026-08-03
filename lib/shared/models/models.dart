@@ -36,6 +36,9 @@ class Property {
     this.tillNumber,
     this.unitsPerFloor = const {},
     this.unitCodeFormat = 'LETTER-###',
+    this.rentReminderDay = 5,
+    this.allowSettledSubmissions = false,
+    this.allowPartialPromises = true,
   });
 
   final String id;
@@ -49,8 +52,20 @@ class Property {
   final String? tillNumber;
   final Map<String, int> unitsPerFloor;
   final String unitCodeFormat;
+  final int rentReminderDay;
+  final bool allowSettledSubmissions;
+  final bool allowPartialPromises;
 
   int capacityForFloor(int floor) => unitsPerFloor['$floor'] ?? 999;
+
+  /// Sum of units-per-floor slots for floors 0..floorsCount.
+  int get totalCapacity {
+    var sum = 0;
+    for (var f = 0; f <= floorsCount; f++) {
+      sum += capacityForFloor(f);
+    }
+    return sum;
+  }
 
   factory Property.fromJson(Map<String, dynamic> json) {
     Map<String, int> perFloor = {};
@@ -73,6 +88,11 @@ class Property {
       unitsPerFloor: perFloor,
       unitCodeFormat:
           (json['unit_code_format'] as String?) ?? 'LETTER-###',
+      rentReminderDay: (json['rent_reminder_day'] as num?)?.toInt() ?? 5,
+      allowSettledSubmissions:
+          (json['allow_settled_submissions'] as bool?) ?? false,
+      allowPartialPromises:
+          (json['allow_partial_promises'] as bool?) ?? true,
     );
   }
 }
@@ -275,12 +295,13 @@ class MaintenanceTicket {
   const MaintenanceTicket({
     required this.id,
     required this.propertyId,
-    required this.unitId,
     required this.category,
     required this.title,
     required this.severity,
     required this.status,
     required this.blocksOccupancy,
+    this.scope = TicketScope.unit,
+    this.unitId,
     this.description,
     this.conditionReportId,
     this.tenancyId,
@@ -288,11 +309,22 @@ class MaintenanceTicket {
     this.createdAt,
     this.accessNotes,
     this.urgencyNote,
+    this.contractorId,
+    this.contractorName,
+    this.contractorPhone,
+    this.scheduledAt,
+    this.startedAt,
+    this.costEstimateKes,
+    this.costActualKes,
+    this.completionNotes,
+    this.rating,
+    this.verificationFeedback,
   });
 
   final String id;
   final String propertyId;
-  final String unitId;
+  final TicketScope scope;
+  final String? unitId;
   final String category;
   final String title;
   final String? description;
@@ -305,6 +337,25 @@ class MaintenanceTicket {
   final DateTime? createdAt;
   final String? accessNotes;
   final String? urgencyNote;
+  final String? contractorId;
+  final String? contractorName;
+  final String? contractorPhone;
+  final DateTime? scheduledAt;
+  final DateTime? startedAt;
+  final double? costEstimateKes;
+  final double? costActualKes;
+  final String? completionNotes;
+  final int? rating;
+  final String? verificationFeedback;
+
+  bool get isCommon => scope == TicketScope.common;
+
+  /// Human-friendly location label for lists and detail screens.
+  String get locationLabel =>
+      isCommon ? 'Common area' : (unitCode ?? 'Unit');
+
+  bool get isTerminal =>
+      status == TicketStatus.verified || status == TicketStatus.cancelled;
 
   factory MaintenanceTicket.fromJson(Map<String, dynamic> json) {
     String? unitCode;
@@ -313,10 +364,19 @@ class MaintenanceTicket {
       unitCode = rawUnit['code'] as String?;
     }
 
+    String? contractorName;
+    String? contractorPhone;
+    final rawContractor = json['contractors'];
+    if (rawContractor is Map<String, dynamic>) {
+      contractorName = rawContractor['name'] as String?;
+      contractorPhone = rawContractor['phone'] as String?;
+    }
+
     return MaintenanceTicket(
       id: json['id'] as String,
       propertyId: json['property_id'] as String,
-      unitId: json['unit_id'] as String,
+      scope: ticketScopeFromString((json['scope'] as String?) ?? 'unit'),
+      unitId: json['unit_id'] as String?,
       category: json['category'] as String,
       title: json['title'] as String,
       description: json['description'] as String?,
@@ -332,6 +392,99 @@ class MaintenanceTicket {
           : null,
       accessNotes: json['access_notes'] as String?,
       urgencyNote: json['urgency_note'] as String?,
+      contractorId: json['contractor_id'] as String?,
+      contractorName: contractorName,
+      contractorPhone: contractorPhone,
+      scheduledAt: json['scheduled_at'] != null
+          ? DateTime.tryParse(json['scheduled_at'] as String)
+          : null,
+      startedAt: json['started_at'] != null
+          ? DateTime.tryParse(json['started_at'] as String)
+          : null,
+      costEstimateKes: (json['cost_estimate_kes'] as num?)?.toDouble(),
+      costActualKes: (json['cost_actual_kes'] as num?)?.toDouble(),
+      completionNotes: json['completion_notes'] as String?,
+      rating: (json['rating'] as num?)?.toInt(),
+      verificationFeedback: json['verification_feedback'] as String?,
+    );
+  }
+}
+
+class Contractor {
+  const Contractor({
+    required this.id,
+    required this.name,
+    required this.phone,
+    this.skills = const [],
+    this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final List<String> skills;
+  final DateTime? createdAt;
+
+  factory Contractor.fromJson(Map<String, dynamic> json) {
+    final rawSkills = json['skills'];
+    final skills = <String>[];
+    if (rawSkills is List) {
+      for (final s in rawSkills) {
+        if (s != null) skills.add(s.toString());
+      }
+    }
+    return Contractor(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      phone: json['phone'] as String,
+      skills: skills,
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'] as String)
+          : null,
+    );
+  }
+}
+
+class TicketStatusHistoryEntry {
+  const TicketStatusHistoryEntry({
+    required this.id,
+    required this.ticketId,
+    required this.newStatus,
+    required this.createdAt,
+    this.previousStatus,
+    this.changedBy,
+    this.changedByName,
+    this.notes,
+  });
+
+  final String id;
+  final String ticketId;
+  final TicketStatus? previousStatus;
+  final TicketStatus newStatus;
+  final String? changedBy;
+  final String? changedByName;
+  final String? notes;
+  final DateTime createdAt;
+
+  factory TicketStatusHistoryEntry.fromJson(Map<String, dynamic> json) {
+    String? changedByName;
+    final profile = json['profiles'];
+    if (profile is Map<String, dynamic>) {
+      changedByName = profile['full_name'] as String?;
+    }
+    return TicketStatusHistoryEntry(
+      id: json['id'] as String,
+      ticketId: json['ticket_id'] as String,
+      previousStatus: json['previous_status'] != null
+          ? ticketStatusFromString(json['previous_status'] as String)
+          : null,
+      newStatus: ticketStatusFromString(
+        (json['new_status'] as String?) ?? 'open',
+      ),
+      changedBy: json['changed_by'] as String?,
+      changedByName: changedByName,
+      notes: json['notes'] as String?,
+      createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
 }
@@ -348,6 +501,7 @@ class RentInvoice {
     required this.status,
     this.tenantName,
     this.unitCode,
+    this.balanceDueOn,
   });
 
   final String id;
@@ -360,6 +514,15 @@ class RentInvoice {
   final InvoiceStatus status;
   final String? tenantName;
   final String? unitCode;
+  final DateTime? balanceDueOn;
+
+  double get balanceKes {
+    final b = amountKes - amountPaidKes;
+    return b < 0 ? 0 : b;
+  }
+
+  bool get isSettled =>
+      status == InvoiceStatus.paid || status == InvoiceStatus.cancelled;
 
   factory RentInvoice.fromJson(Map<String, dynamic> json) {
     String? tenantName;
@@ -387,6 +550,137 @@ class RentInvoice {
       status: invoiceStatusFromString((json['status'] as String?) ?? 'pending'),
       tenantName: tenantName,
       unitCode: unitCode,
+      balanceDueOn: json['balance_due_on'] != null
+          ? DateTime.tryParse(json['balance_due_on'] as String)
+          : null,
+    );
+  }
+}
+
+class Payment {
+  const Payment({
+    required this.id,
+    required this.invoiceId,
+    required this.amountKes,
+    required this.method,
+    required this.paidAt,
+    this.mpesaReceipt,
+  });
+
+  final String id;
+  final String invoiceId;
+  final double amountKes;
+  final String method;
+  final DateTime paidAt;
+  final String? mpesaReceipt;
+
+  factory Payment.fromJson(Map<String, dynamic> json) {
+    return Payment(
+      id: json['id'] as String,
+      invoiceId: json['invoice_id'] as String,
+      amountKes: (json['amount_kes'] as num).toDouble(),
+      method: (json['method'] as String?) ?? 'cash',
+      paidAt: DateTime.parse(json['paid_at'] as String),
+      mpesaReceipt: json['mpesa_receipt'] as String?,
+    );
+  }
+}
+
+class PaymentSubmission {
+  const PaymentSubmission({
+    required this.id,
+    required this.tenancyId,
+    required this.status,
+    required this.createdAt,
+    this.submittedBy,
+    this.rawMessage,
+    this.parsedAmountKes,
+    this.parsedReceipt,
+    this.note,
+    this.resolvedAt,
+    this.tenantName,
+    this.unitCode,
+    this.promisedBalanceDueOn,
+  });
+
+  final String id;
+  final String tenancyId;
+  final SubmissionStatus status;
+  final DateTime createdAt;
+  final String? submittedBy;
+  final String? rawMessage;
+  final double? parsedAmountKes;
+  final String? parsedReceipt;
+  final String? note;
+  final DateTime? resolvedAt;
+  final String? tenantName;
+  final String? unitCode;
+  final DateTime? promisedBalanceDueOn;
+
+  factory PaymentSubmission.fromJson(Map<String, dynamic> json) {
+    String? tenantName;
+    String? unitCode;
+    final tenancy = json['tenancies'];
+    if (tenancy is Map<String, dynamic>) {
+      final tenants = tenancy['tenants'];
+      if (tenants is Map<String, dynamic>) {
+        tenantName = tenants['full_name'] as String?;
+      }
+      final units = tenancy['units'];
+      if (units is Map<String, dynamic>) {
+        unitCode = units['code'] as String?;
+      }
+    }
+
+    return PaymentSubmission(
+      id: json['id'] as String,
+      tenancyId: json['tenancy_id'] as String,
+      status: submissionStatusFromString(
+        (json['status'] as String?) ?? 'pending',
+      ),
+      createdAt: DateTime.parse(json['created_at'] as String),
+      submittedBy: json['submitted_by'] as String?,
+      rawMessage: json['raw_message'] as String?,
+      parsedAmountKes: (json['parsed_amount_kes'] as num?)?.toDouble(),
+      parsedReceipt: json['parsed_receipt'] as String?,
+      note: json['note'] as String?,
+      resolvedAt: json['resolved_at'] != null
+          ? DateTime.tryParse(json['resolved_at'] as String)
+          : null,
+      tenantName: tenantName,
+      unitCode: unitCode,
+      promisedBalanceDueOn: json['promised_balance_due_on'] != null
+          ? DateTime.tryParse(json['promised_balance_due_on'] as String)
+          : null,
+    );
+  }
+}
+
+class Announcement {
+  const Announcement({
+    required this.id,
+    required this.propertyId,
+    required this.title,
+    required this.createdAt,
+    this.body,
+    this.createdBy,
+  });
+
+  final String id;
+  final String propertyId;
+  final String title;
+  final DateTime createdAt;
+  final String? body;
+  final String? createdBy;
+
+  factory Announcement.fromJson(Map<String, dynamic> json) {
+    return Announcement(
+      id: json['id'] as String,
+      propertyId: json['property_id'] as String,
+      title: json['title'] as String,
+      createdAt: DateTime.parse(json['created_at'] as String),
+      body: json['body'] as String?,
+      createdBy: json['created_by'] as String?,
     );
   }
 }

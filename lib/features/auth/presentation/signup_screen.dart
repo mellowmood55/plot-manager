@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/features/auth/data/auth_repository.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
+import 'package:property_manager/shared/widgets/password_field.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
   const SignupScreen({super.key});
@@ -73,7 +74,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                         ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'Manage buildings, fixed unit rents, and tenants.',
                     style: TextStyle(color: AppColors.muted),
                   ),
@@ -93,10 +94,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                         v != null && v.contains('@') ? null : 'Enter a valid email',
                   ),
                   const SizedBox(height: 12),
-                  TextFormField(
+                  PasswordField(
                     controller: _password,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password'),
                     validator: (v) =>
                         v != null && v.length >= 6 ? null : 'Min 6 characters',
                   ),

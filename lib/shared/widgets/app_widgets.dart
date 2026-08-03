@@ -5,7 +5,7 @@ class StatusChip extends StatelessWidget {
   const StatusChip({
     super.key,
     required this.label,
-    this.color = AppColors.accentGreen,
+    this.color = AppColors.accentGreenConst,
   });
 
   final String label;
@@ -86,14 +86,15 @@ class PulseBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: RadialGradient(
-          center: Alignment(-0.6, -0.8),
+          center: const Alignment(-0.6, -0.8),
           radius: 1.2,
           colors: [
-            Color(0xFF1F3D30),
-            AppColors.bg,
+            colors.pulseGlow,
+            colors.bg,
           ],
         ),
       ),

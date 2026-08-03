@@ -9,20 +9,31 @@ import 'package:property_manager/features/home/presentation/home_shell.dart';
 import 'package:property_manager/features/inspections/presentation/move_out_inspection_screen.dart';
 import 'package:property_manager/features/maintenance/presentation/create_ticket_screen.dart';
 import 'package:property_manager/features/maintenance/presentation/maintenance_board_screen.dart';
+import 'package:property_manager/features/maintenance/presentation/ticket_detail_screen.dart';
 import 'package:property_manager/features/notifications/presentation/notifications_screen.dart';
 import 'package:property_manager/features/properties/presentation/add_property_wizard.dart';
 import 'package:property_manager/features/properties/presentation/property_hub_screen.dart';
 import 'package:property_manager/features/rent/presentation/rent_screen.dart';
+import 'package:property_manager/features/rent/presentation/reminder_composer_screen.dart';
+import 'package:property_manager/features/settings/presentation/property_settings_screen.dart';
 import 'package:property_manager/features/tenant_portal/presentation/tenant_portal_screen.dart';
+import 'package:property_manager/features/tenant_portal/presentation/tenant_raise_ticket_screen.dart';
 import 'package:property_manager/features/tenants/presentation/register_tenant_screen.dart';
+import 'package:property_manager/features/tenants/presentation/tenant_detail_screen.dart';
 import 'package:property_manager/features/tenants/presentation/tenant_registry_screen.dart';
 import 'package:property_manager/features/units/presentation/add_unit_screen.dart';
+import 'package:property_manager/features/units/presentation/unit_detail_screen.dart';
 import 'package:property_manager/features/units/presentation/units_screen.dart';
 import 'package:property_manager/shared/models/enums.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final authRefresh = ValueNotifier<int>(0);
   ref.listen(authStateProvider, (_, _) {
+    authRefresh.value++;
+  });
+  // Profile often settles after the first auth event; bump refresh so redirect
+  // re-runs and Sign-in navigates on the first tap (not the second).
+  ref.listen(profileProvider, (_, _) {
     authRefresh.value++;
   });
   ref.onDispose(authRefresh.dispose);
@@ -77,6 +88,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const TenantPortalScreen(),
       ),
       GoRoute(
+        path: '/tenant-portal/new-ticket',
+        builder: (context, state) => const TenantRaiseTicketScreen(),
+      ),
+      GoRoute(
         path: '/properties/new',
         builder: (context, state) => const AddPropertyWizard(),
       ),
@@ -91,7 +106,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/properties/:propertyId/units',
         builder: (context, state) {
           final id = state.pathParameters['propertyId']!;
-          return UnitsScreen(propertyId: id);
+          final type = state.uri.queryParameters['type'];
+          return UnitsScreen(propertyId: id, typeName: type);
         },
       ),
       GoRoute(
@@ -99,6 +115,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final id = state.pathParameters['propertyId']!;
           return AddUnitScreen(propertyId: id);
+        },
+      ),
+      GoRoute(
+        path: '/properties/:propertyId/units/:unitId/detail',
+        builder: (context, state) {
+          final id = state.pathParameters['propertyId']!;
+          final unitId = state.pathParameters['unitId']!;
+          return UnitDetailScreen(propertyId: id, unitId: unitId);
         },
       ),
       GoRoute(
@@ -120,6 +144,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: '/properties/:propertyId/tenants/:tenantId/detail',
+        builder: (context, state) {
+          final id = state.pathParameters['propertyId']!;
+          final tenantId = state.pathParameters['tenantId']!;
+          return TenantDetailScreen(propertyId: id, tenantId: tenantId);
+        },
+      ),
+      GoRoute(
         path: '/properties/:propertyId/maintenance',
         builder: (context, state) {
           final id = state.pathParameters['propertyId']!;
@@ -134,10 +166,32 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: '/properties/:propertyId/maintenance/:ticketId/detail',
+        builder: (context, state) {
+          final id = state.pathParameters['propertyId']!;
+          final ticketId = state.pathParameters['ticketId']!;
+          return TicketDetailScreen(propertyId: id, ticketId: ticketId);
+        },
+      ),
+      GoRoute(
         path: '/properties/:propertyId/rent',
         builder: (context, state) {
           final id = state.pathParameters['propertyId']!;
           return RentScreen(propertyId: id);
+        },
+      ),
+      GoRoute(
+        path: '/properties/:propertyId/settings',
+        builder: (context, state) {
+          final id = state.pathParameters['propertyId']!;
+          return PropertySettingsScreen(propertyId: id);
+        },
+      ),
+      GoRoute(
+        path: '/properties/:propertyId/reminders/compose',
+        builder: (context, state) {
+          final id = state.pathParameters['propertyId']!;
+          return ReminderComposerScreen(propertyId: id);
         },
       ),
       GoRoute(

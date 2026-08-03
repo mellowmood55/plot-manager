@@ -37,6 +37,29 @@ class _AddUnitScreenState extends ConsumerState<AddUnitScreen> {
     super.dispose();
   }
 
+  int? _firstFloorWithSpace(Property property, List<Unit> units) {
+    final codes = units.map((u) => u.code).toList();
+    for (var f = 0; f <= property.floorsCount; f++) {
+      final cap = property.capacityForFloor(f);
+      final used = UnitCode.usedOnFloor(codes, f);
+      if (used < cap) return f;
+    }
+    return null;
+  }
+
+  void _ensureFloorHasSpace(Property property, List<Unit> units) {
+    final cap = property.capacityForFloor(_floor);
+    final used =
+        UnitCode.usedOnFloor(units.map((u) => u.code).toList(), _floor);
+    if (used < cap) return;
+    final next = _firstFloorWithSpace(property, units);
+    if (next != null && next != _floor) {
+      _floor = next;
+      _codeTouched = false;
+      _code.clear();
+    }
+  }
+
   void _suggestCode(Property property, List<Unit> units) {
     final cap = property.capacityForFloor(_floor);
     final next = UnitCode.suggestNext(
@@ -108,8 +131,10 @@ class _AddUnitScreenState extends ConsumerState<AddUnitScreen> {
                   _didInitSuggest = true;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (!mounted) return;
-                    _suggestCode(p, unitList);
-                    setState(() {});
+                    setState(() {
+                      _ensureFloorHasSpace(p, unitList);
+                      _suggestCode(p, unitList);
+                    });
                   });
                 }
 
@@ -125,7 +150,7 @@ class _AddUnitScreenState extends ConsumerState<AddUnitScreen> {
                       child: Text(
                         'Floor $_floor · ${UnitCode.letterForFloor(_floor)}-### · '
                         '$used / $cap used · $remaining left',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                     DropdownButtonFormField<int>(
@@ -144,11 +169,11 @@ class _AddUnitScreenState extends ConsumerState<AddUnitScreen> {
                       ],
                       onChanged: (v) {
                         if (v == null) return;
-                          setState(() {
+                        setState(() {
                           _floor = v;
                           _codeTouched = false;
-                          _didInitSuggest = false;
                           _code.clear();
+                          _ensureFloorHasSpace(p, unitList);
                           _suggestCode(p, unitList);
                         });
                       },
@@ -200,7 +225,7 @@ class _AddUnitScreenState extends ConsumerState<AddUnitScreen> {
                       const SizedBox(height: 12),
                       Text(
                         'Rent (fixed): ${formatKes(_selectedType!.rentKes)}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: AppColors.accentGreen,
                           fontWeight: FontWeight.w800,
                           fontSize: 18,

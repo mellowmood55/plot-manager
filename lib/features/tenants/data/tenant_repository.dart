@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/features/rent/data/rent_repository.dart';
 import 'package:property_manager/shared/models/models.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -17,6 +18,31 @@ final activeTenanciesProvider =
   return ref.watch(tenantRepositoryProvider).listActiveTenancies(propertyId);
 });
 
+final tenantDetailProvider =
+    FutureProvider.autoDispose.family<TenantDetail, String>((ref, tenantId) {
+  return ref.watch(tenantRepositoryProvider).getTenantDetail(tenantId);
+});
+
+/// Full snapshot for one tenant's detail screen.
+class TenantDetail {
+  const TenantDetail({
+    required this.tenant,
+    required this.invoices,
+    required this.tickets,
+    this.tenancy,
+  });
+
+  final Tenant tenant;
+  final Tenancy? tenancy;
+  final List<RentInvoice> invoices;
+  final List<MaintenanceTicket> tickets;
+
+  double get rentPaidKes =>
+      invoices.fold(0, (sum, i) => sum + i.amountPaidKes);
+
+  double get rentDueKes => invoices.fold(0, (sum, i) => sum + i.balanceKes);
+}
+
 class TenantRepository {
   TenantRepository(this._client);
 
@@ -33,6 +59,50 @@ class TenantRepository {
         .toList();
   }
 
+  Future<bool> isPhoneAvailable(
+    String propertyId,
+    String phone, {
+    String? excludeTenantId,
+  }) async {
+    final normalized = phone.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    final rows = await _client
+        .from('tenants')
+        .select('id, phone')
+        .eq('property_id', propertyId);
+    for (final row in rows as List) {
+      final map = Map<String, dynamic>.from(row as Map);
+      final id = map['id'] as String?;
+      if (excludeTenantId != null && id == excludeTenantId) continue;
+      final existing = (map['phone'] as String? ?? '').trim().toLowerCase();
+      if (existing == normalized) return false;
+    }
+    return true;
+  }
+
+  Future<bool> isNationalIdAvailable(
+    String propertyId,
+    String nationalId, {
+    String? excludeTenantId,
+  }) async {
+    final normalized = nationalId.trim().toLowerCase();
+    if (normalized.isEmpty) return true;
+    final rows = await _client
+        .from('tenants')
+        .select('id, national_id')
+        .eq('property_id', propertyId);
+    for (final row in rows as List) {
+      final map = Map<String, dynamic>.from(row as Map);
+      final id = map['id'] as String?;
+      if (excludeTenantId != null && id == excludeTenantId) continue;
+      final existing =
+          (map['national_id'] as String? ?? '').trim().toLowerCase();
+      if (existing.isEmpty) continue;
+      if (existing == normalized) return false;
+    }
+    return true;
+  }
+
   Future<Tenant> createTenant({
     required String propertyId,
     required String fullName,
@@ -43,21 +113,41 @@ class TenantRepository {
     String? nextOfKinName,
     String? nextOfKinPhone,
   }) async {
-    final row = await _client
-        .from('tenants')
-        .insert({
-          'property_id': propertyId,
-          'full_name': fullName.trim(),
-          'phone': phone.trim(),
-          'alt_phone': altPhone?.trim(),
-          'national_id': nationalId?.trim(),
-          'email': email?.trim(),
-          'next_of_kin_name': nextOfKinName?.trim(),
-          'next_of_kin_phone': nextOfKinPhone?.trim(),
-        })
-        .select()
-        .single();
-    return Tenant.fromJson(row);
+    if (!await isPhoneAvailable(propertyId, phone)) {
+      throw Exception('That phone number is already registered');
+    }
+    final nid = nationalId?.trim() ?? '';
+    if (nid.isNotEmpty &&
+        !await isNationalIdAvailable(propertyId, nid)) {
+      throw Exception('That national ID is already registered');
+    }
+
+    try {
+      final row = await _client
+          .from('tenants')
+          .insert({
+            'property_id': propertyId,
+            'full_name': fullName.trim(),
+            'phone': phone.trim(),
+            'alt_phone': altPhone?.trim(),
+            'national_id': nid.isEmpty ? null : nid,
+            'email': email?.trim(),
+            'next_of_kin_name': nextOfKinName?.trim(),
+            'next_of_kin_phone': nextOfKinPhone?.trim(),
+          })
+          .select()
+          .single();
+      return Tenant.fromJson(row);
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') {
+        final msg = e.message.toLowerCase();
+        if (msg.contains('national')) {
+          throw Exception('That national ID is already registered');
+        }
+        throw Exception('That phone number is already registered');
+      }
+      rethrow;
+    }
   }
 
   Future<Tenancy> assignTenant({
@@ -81,7 +171,26 @@ class TenantRepository {
         })
         .select('*, tenants (*), units ( code )')
         .single();
-    return Tenancy.fromJson(row);
+    final tenancy = Tenancy.fromJson(row);
+
+    // Create the first invoice immediately (prorated if past mid-month) so the
+    // tenant sees a balance without waiting for the landlord's catch-up run.
+    try {
+      final amount = proratedFirstMonthRent(rentKesSnapshot, startDate);
+      final dueDate = DateTime(startDate.year, startDate.month, 5);
+      await _client.from('rent_invoices').insert({
+        'tenancy_id': tenancy.id,
+        'period_year': startDate.year,
+        'period_month': startDate.month,
+        'amount_kes': amount,
+        'due_date': dueDate.toIso8601String().split('T').first,
+        'status': 'pending',
+      });
+    } on PostgrestException catch (e) {
+      if (e.code != '23505') rethrow;
+    }
+
+    return tenancy;
   }
 
   Future<void> vacateTenancy(String tenancyId, {DateTime? endDate}) async {
@@ -100,6 +209,55 @@ class TenantRepository {
     return (rows as List)
         .map((e) => Tenancy.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
+  }
+
+  Future<TenantDetail> getTenantDetail(String tenantId) async {
+    final tenantRow = await _client
+        .from('tenants')
+        .select()
+        .eq('id', tenantId)
+        .single();
+    final tenant = Tenant.fromJson(tenantRow);
+
+    final tenancyRow = await _client
+        .from('tenancies')
+        .select('*, tenants (*), units ( code )')
+        .eq('tenant_id', tenantId)
+        .eq('is_active', true)
+        .maybeSingle();
+
+    Tenancy? tenancy;
+    List<RentInvoice> invoices = [];
+    List<MaintenanceTicket> tickets = [];
+    if (tenancyRow != null) {
+      tenancy = Tenancy.fromJson(tenancyRow);
+      final invoiceRows = await _client
+          .from('rent_invoices')
+          .select('*')
+          .eq('tenancy_id', tenancy.id)
+          .order('period_year', ascending: false)
+          .order('period_month', ascending: false);
+      invoices = (invoiceRows as List)
+          .map((r) => RentInvoice.fromJson(Map<String, dynamic>.from(r as Map)))
+          .toList();
+
+      final ticketRows = await _client
+          .from('maintenance_tickets')
+          .select('*, units ( code )')
+          .eq('unit_id', tenancy.unitId)
+          .order('created_at', ascending: false);
+      tickets = (ticketRows as List)
+          .map((r) =>
+              MaintenanceTicket.fromJson(Map<String, dynamic>.from(r as Map)))
+          .toList();
+    }
+
+    return TenantDetail(
+      tenant: tenant,
+      tenancy: tenancy,
+      invoices: invoices,
+      tickets: tickets,
+    );
   }
 
   Future<Tenancy?> activeTenancyForUnit(String unitId) async {

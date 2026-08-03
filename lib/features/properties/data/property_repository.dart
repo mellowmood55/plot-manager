@@ -50,6 +50,38 @@ class PropertyRepository {
     return Property.fromJson(row);
   }
 
+  /// Case-insensitive name availability for the signed-in owner.
+  Future<bool> isNameAvailable(String name, {String? excludeId}) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return false;
+    final normalized = name.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+
+    final rows = await _client
+        .from('properties')
+        .select('id, name')
+        .eq('owner_id', userId);
+    for (final raw in rows as List) {
+      final map = Map<String, dynamic>.from(raw as Map);
+      final id = map['id'] as String?;
+      if (excludeId != null && id == excludeId) continue;
+      final existing = (map['name'] as String?)?.trim().toLowerCase() ?? '';
+      if (existing == normalized) return false;
+    }
+    return true;
+  }
+
+  /// Suggests `Name`, `Name 2`, `Name 3`, … until available for this owner.
+  Future<String> suggestUniqueName(String desired) async {
+    final base = desired.trim().isEmpty ? 'Property' : desired.trim();
+    if (await isNameAvailable(base)) return base;
+    for (var i = 2; i < 1000; i++) {
+      final candidate = '$base $i';
+      if (await isNameAvailable(candidate)) return candidate;
+    }
+    return '$base ${DateTime.now().millisecondsSinceEpoch}';
+  }
+
   Future<Property> createPropertyWithUnitTypes({
     required String name,
     required int floorsCount,
@@ -68,6 +100,13 @@ class PropertyRepository {
     }
     if (unitTypes.isEmpty) {
       throw ArgumentError('Register at least one unit type with rent');
+    }
+
+    final trimmedName = name.trim();
+    if (!await isNameAvailable(trimmedName)) {
+      throw StateError(
+        'That property name already exists. Pick a different name.',
+      );
     }
 
     // Ensure profiles row exists (FK + RLS); auth trigger can miss on some signups.
@@ -93,39 +132,91 @@ class PropertyRepository {
           for (var f = 0; f <= floorsCount; f++) '$f': 4,
         };
 
-    final propertyRow = await _client
-        .from('properties')
-        .insert({
-          'owner_id': userId,
-          'name': name.trim(),
-          'floors_count': floorsCount,
-          'address': address?.trim(),
-          'county': county?.trim(),
-          'town': town?.trim(),
-          'paybill': paybill?.trim(),
-          'till_number': tillNumber?.trim(),
-          'units_per_floor': perFloor,
-          'unit_code_format': unitCodeFormat,
-        })
-        .select()
-        .single();
+    try {
+      final propertyRow = await _client
+          .from('properties')
+          .insert({
+            'owner_id': userId,
+            'name': trimmedName,
+            'floors_count': floorsCount,
+            'address': address?.trim(),
+            'county': county?.trim(),
+            'town': town?.trim(),
+            'paybill': paybill?.trim(),
+            'till_number': tillNumber?.trim(),
+            'units_per_floor': perFloor,
+            'unit_code_format': unitCodeFormat,
+          })
+          .select()
+          .single();
 
-    final property = Property.fromJson(propertyRow);
+      final property = Property.fromJson(propertyRow);
 
-    await _client.from('unit_types').insert(
-          unitTypes
-              .map(
-                (t) => {
-                  'property_id': property.id,
-                  'name': t.name.trim(),
-                  'rent_kes': t.rentKes,
-                  'deposit_months': t.depositMonths,
-                },
-              )
-              .toList(),
+      await _client.from('unit_types').insert(
+            unitTypes
+                .map(
+                  (t) => {
+                    'property_id': property.id,
+                    'name': t.name.trim(),
+                    'rent_kes': t.rentKes,
+                    'deposit_months': t.depositMonths,
+                  },
+                )
+                .toList(),
+          );
+
+      return property;
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') {
+        throw StateError(
+          'That property name already exists. Pick a different name.',
         );
+      }
+      rethrow;
+    }
+  }
 
-    return property;
+  Future<void> updateReminderDay(String propertyId, int day) async {
+    final clamped = day < 1 ? 1 : (day > 28 ? 28 : day);
+    await _client
+        .from('properties')
+        .update({'rent_reminder_day': clamped}).eq('id', propertyId);
+  }
+
+  Future<void> updateAllowSettledSubmissions(
+    String propertyId,
+    bool allow,
+  ) async {
+    await _client.from('properties').update({
+      'allow_settled_submissions': allow,
+    }).eq('id', propertyId);
+  }
+
+  Future<void> updateAllowPartialPromises(
+    String propertyId,
+    bool allow,
+  ) async {
+    await _client.from('properties').update({
+      'allow_partial_promises': allow,
+    }).eq('id', propertyId);
+  }
+
+  Future<void> updateBuildingProfile({
+    required String propertyId,
+    String? paybill,
+    String? tillNumber,
+    String? address,
+    String? town,
+    String? county,
+  }) async {
+    await _client.from('properties').update({
+      'paybill': paybill?.trim().isEmpty == true ? null : paybill?.trim(),
+      'till_number':
+          tillNumber?.trim().isEmpty == true ? null : tillNumber?.trim(),
+      'address': address?.trim().isEmpty == true ? null : address?.trim(),
+      'town': town?.trim().isEmpty == true ? null : town?.trim(),
+      'county': county?.trim().isEmpty == true ? null : county?.trim(),
+    }).eq('id', propertyId);
   }
 
   Future<List<UnitType>> listUnitTypes(String propertyId) async {

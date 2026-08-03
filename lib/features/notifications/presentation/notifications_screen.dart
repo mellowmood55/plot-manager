@@ -35,7 +35,7 @@ class NotificationsScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(24),
                   child: Text(
                     '$e\n\nRun migration 003 if notifications table is missing.',
-                    style: const TextStyle(color: AppColors.danger),
+                    style: TextStyle(color: AppColors.danger),
                   ),
                 ),
               ],
@@ -43,7 +43,7 @@ class NotificationsScreen extends ConsumerWidget {
             data: (list) {
               if (list.isEmpty) {
                 return ListView(
-                  children: const [
+                  children: [
                     SizedBox(height: 80),
                     Center(
                       child: Text(
@@ -78,13 +78,13 @@ class NotificationsScreen extends ConsumerWidget {
                             Expanded(
                               child: Text(
                                 n['title'] as String? ?? 'Alert',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
                             ),
                             if (unread)
-                              const StatusChip(
+                              StatusChip(
                                 label: 'new',
                                 color: AppColors.accent,
                               ),
@@ -94,7 +94,7 @@ class NotificationsScreen extends ConsumerWidget {
                           const SizedBox(height: 6),
                           Text(
                             n['body'] as String,
-                            style: const TextStyle(color: AppColors.muted),
+                            style: TextStyle(color: AppColors.muted),
                           ),
                         ],
                       ],
