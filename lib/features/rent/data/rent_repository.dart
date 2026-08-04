@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:postgrest/postgrest.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/shared/models/models.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 final rentRepositoryProvider = Provider<RentRepository>((ref) {
-  return RentRepository(ref.watch(supabaseClientProvider));
+  return RentRepository(ref.watch(neonClientProvider));
 });
 
 final invoicesProvider =
@@ -33,10 +33,11 @@ double proratedFirstMonthRent(double rent, DateTime startDate) {
 class RentRepository {
   RentRepository(this._client);
 
-  final SupabaseClient _client;
+  final NeonClient _client;
 
   Future<List<RentInvoice>> listInvoicesForProperty(String propertyId) async {
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('rent_invoices')
         .select('''
           *,
@@ -60,7 +61,8 @@ class RentRepository {
     required int year,
     required int month,
   }) async {
-    final tenancies = await _client
+    final db = await _client.db();
+    final tenancies = await db
         .from('tenancies')
         .select('id, rent_kes_snapshot, start_date, units!inner ( property_id )')
         .eq('is_active', true)
@@ -83,7 +85,7 @@ class RentRepository {
           : rent;
 
       try {
-        await _client.from('rent_invoices').insert({
+        await db.from('rent_invoices').insert({
           'tenancy_id': tenancyId,
           'period_year': year,
           'period_month': month,
@@ -93,7 +95,6 @@ class RentRepository {
         });
         created++;
       } on PostgrestException catch (e) {
-        // Unique violation = already generated
         if (e.code != '23505') rethrow;
       }
     }
@@ -181,14 +182,15 @@ class RentRepository {
     required String method,
     String? receipt,
   }) async {
-    await _client.from('payments').insert({
+    final db = await _client.db();
+    await db.from('payments').insert({
       'invoice_id': invoiceId,
       'amount_kes': amountKes,
       'method': method,
       'mpesa_receipt': (receipt != null && receipt.trim().isNotEmpty)
           ? receipt.trim()
           : null,
-      'recorded_by': _client.auth.currentUser?.id,
+      'recorded_by': _client.currentUser?.id,
     });
   }
 
@@ -287,7 +289,7 @@ class RentRepository {
 
     await _client.from('payment_submissions').update({
       'status': 'confirmed',
-      'resolved_by': _client.auth.currentUser?.id,
+      'resolved_by': _client.currentUser?.id,
       'resolved_at': DateTime.now().toUtc().toIso8601String(),
     }).eq('id', sub.id);
   }
@@ -295,7 +297,7 @@ class RentRepository {
   Future<void> rejectSubmission(String submissionId) async {
     await _client.from('payment_submissions').update({
       'status': 'rejected',
-      'resolved_by': _client.auth.currentUser?.id,
+      'resolved_by': _client.currentUser?.id,
       'resolved_at': DateTime.now().toUtc().toIso8601String(),
     }).eq('id', submissionId);
   }

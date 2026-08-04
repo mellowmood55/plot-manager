@@ -1,5 +1,4 @@
--- Property Manager MVP — initial schema, triggers, RLS, storage
--- Run in Supabase SQL Editor on a fresh project.
+-- Nyumba / Property Manager — Neon schema (Auth + Data API + RLS)
 
 -- ---------------------------------------------------------------------------
 -- Extensions
@@ -21,7 +20,7 @@ create type public.invoice_status as enum ('pending', 'partial', 'paid', 'overdu
 -- Tables
 -- ---------------------------------------------------------------------------
 create table public.profiles (
-  id uuid primary key references auth.users (id) on delete cascade,
+  id uuid primary key references neon_auth."user" (id) on delete cascade,
   full_name text not null default '',
   phone text,
   role public.app_role not null default 'landlord',
@@ -256,20 +255,21 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public
-as $$
+as $fn$
 begin
   insert into public.profiles (id, full_name, role)
   values (
     new.id,
-    coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1), ''),
-    coalesce((new.raw_user_meta_data->>'role')::public.app_role, 'landlord')
-  );
+    coalesce(nullif(new.name, ''), split_part(new.email, '@', 1), ''),
+    'landlord'
+  )
+  on conflict (id) do nothing;
   return new;
 end;
-$$;
+$fn$;
 
 create trigger on_auth_user_created
-  after insert on auth.users
+  after insert on neon_auth."user"
   for each row execute function public.handle_new_user();
 
 create or replace function public.validate_unit_floor()
@@ -724,40 +724,17 @@ create policy "payments_insert_members"
   );
 
 -- ---------------------------------------------------------------------------
--- Storage buckets
+-- Photo blobs (store in Postgres; Object Storage requires us-east-2)
 -- ---------------------------------------------------------------------------
-insert into storage.buckets (id, name, public)
-values
-  ('unit-conditions', 'unit-conditions', false),
-  ('ticket-photos', 'ticket-photos', false)
-on conflict (id) do nothing;
+alter table public.condition_photos
+  add column if not exists content bytea;
 
-create policy "unit_conditions_select"
-  on storage.objects for select to authenticated
-  using (
-    bucket_id = 'unit-conditions'
-    and public.is_property_member((storage.foldername(name))[1]::uuid)
-  );
+alter table public.ticket_photos
+  add column if not exists content bytea;
 
-create policy "unit_conditions_insert"
-  on storage.objects for insert to authenticated
-  with check (
-    bucket_id = 'unit-conditions'
-    and public.is_property_member((storage.foldername(name))[1]::uuid)
-  );
-
-create policy "ticket_photos_storage_select"
-  on storage.objects for select to authenticated
-  using (
-    bucket_id = 'ticket-photos'
-    and public.is_property_member((storage.foldername(name))[1]::uuid)
-  );
-
-create policy "ticket_photos_storage_insert"
-  on storage.objects for insert to authenticated
-  with check (
-    bucket_id = 'ticket-photos'
-    and (
-      public.is_property_member((storage.foldername(name))[1]::uuid)
-    )
-  );
+-- Data API table privileges
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+alter default privileges in schema public
+  grant select, insert, update, delete on tables to authenticated;
+grant usage, select on all sequences in schema public to authenticated;

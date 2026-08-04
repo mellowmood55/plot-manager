@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/core/utils/formatters.dart';
 import 'package:property_manager/features/tenants/data/tenant_onboarding_repository.dart';
@@ -14,7 +14,7 @@ import 'package:property_manager/shared/widgets/app_widgets.dart';
 import 'package:property_manager/shared/widgets/glow_card.dart';
 
 final tenantOnboardingProvider = Provider<TenantOnboardingRepository>((ref) {
-  return TenantOnboardingRepository(ref.watch(supabaseClientProvider));
+  return TenantOnboardingRepository(ref.watch(neonClientProvider));
 });
 
 class RegisterTenantScreen extends ConsumerStatefulWidget {
@@ -120,18 +120,19 @@ class _RegisterTenantScreenState extends ConsumerState<RegisterTenantScreen> {
         context.pop();
       }
     } catch (e) {
-      // Fallback without Auth if Edge Function not deployed
+      // Fallback without Auth account if Neon Auth sign-up / RPC fails
       final msg = e.toString();
-      if (msg.contains('Function') ||
+      if (msg.contains('Auth') ||
+          msg.contains('register_tenant') ||
           msg.contains('404') ||
           msg.contains('Failed host lookup') ||
-          msg.contains('create-tenant-account')) {
+          msg.contains('sign-up')) {
         try {
           await _fallbackLocalRegister();
           if (mounted) {
             showAppSnack(
               context,
-              'Tenant + unit linked. Deploy create-tenant-account Edge Function for login accounts.',
+              'Tenant + unit linked without login. Check Neon Auth / register_tenant_account RPC.',
             );
             context.pop();
           }

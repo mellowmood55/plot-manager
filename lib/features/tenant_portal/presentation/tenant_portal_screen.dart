@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
-import 'package:property_manager/core/realtime/realtime_sync.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/core/theme/theme_mode_provider.dart';
 import 'package:property_manager/core/utils/formatters.dart';
@@ -15,7 +13,6 @@ import 'package:property_manager/shared/models/enums.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
 import 'package:property_manager/shared/widgets/glow_card.dart';
 import 'package:property_manager/shared/widgets/password_field.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class TenantPortalScreen extends ConsumerStatefulWidget {
   const TenantPortalScreen({super.key});
@@ -26,12 +23,14 @@ class TenantPortalScreen extends ConsumerStatefulWidget {
 
 class _TenantPortalScreenState extends ConsumerState<TenantPortalScreen> {
   int _index = 0;
+  final _currentPassword = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   bool _savingPassword = false;
 
   @override
   void dispose() {
+    _currentPassword.dispose();
     _password.dispose();
     _confirm.dispose();
     super.dispose();
@@ -43,15 +42,23 @@ class _TenantPortalScreenState extends ConsumerState<TenantPortalScreen> {
   }
 
   Future<void> _changePassword() async {
-    if (_password.text.length < 6 || _password.text != _confirm.text) {
-      showAppSnack(context, 'Passwords must match (min 6 chars)', error: true);
+    if (_currentPassword.text.isEmpty ||
+        _password.text.length < 6 ||
+        _password.text != _confirm.text) {
+      showAppSnack(
+        context,
+        'Enter current password; new passwords must match (min 6 chars)',
+        error: true,
+      );
       return;
     }
     setState(() => _savingPassword = true);
     try {
-      await ref.read(supabaseClientProvider).auth.updateUser(
-            UserAttributes(password: _password.text),
+      await ref.read(neonClientProvider).changePassword(
+            currentPassword: _currentPassword.text,
+            newPassword: _password.text,
           );
+      _currentPassword.clear();
       _password.clear();
       _confirm.clear();
       if (mounted) showAppSnack(context, 'Password updated');
@@ -90,8 +97,6 @@ class _TenantPortalScreenState extends ConsumerState<TenantPortalScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Live auto-refresh for confirmations, notices and reminders.
-    ref.watch(tenantPortalRealtimeProvider);
     final dataAsync = ref.watch(tenantPortalDataProvider);
 
     const titles = ['My Home', 'Rent', 'Requests', 'Notices', 'Profile'];
@@ -596,6 +601,11 @@ class _TenantPortalScreenState extends ConsumerState<TenantPortalScreen> {
           title: 'Change password',
           subtitle: 'Your initial password was your phone digits',
         ),
+        PasswordField(
+          controller: _currentPassword,
+          labelText: 'Current password',
+        ),
+        const SizedBox(height: 12),
         PasswordField(
           controller: _password,
           labelText: 'New password',

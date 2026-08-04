@@ -1,14 +1,13 @@
 # Nyumba — Property Manager MVP
 
-Kenya residential apartment management (Flutter + Supabase).
+Kenya residential apartment management (Flutter + Neon).
 
 ## Stack
 
 - Flutter 3.44 + Riverpod + go_router
-- Supabase (Auth, Postgres, Storage, RLS, Edge Functions) — **hosted only**
+- Neon Auth (Managed Better Auth) + Neon Data API (PostgREST) + Postgres RLS
+- Photos stored as `bytea` in Postgres (Object Storage needs a `us-east-2` project)
 - Comic Neue UI, dual dark-cyan / light-white themes, glow cards
-
-**Docker is not required.** The app talks to your cloud Supabase project. Edge Functions are deployed with the CLI `--use-api` flag (no local containers).
 
 ## Rent cycle (product rules)
 
@@ -18,87 +17,49 @@ Kenya residential apartment management (Flutter + Supabase).
 
 ## Setup
 
-1. Create a free [Supabase](https://supabase.com) project.
-2. Apply schema on the **hosted** project (SQL Editor), in order through the latest migration under [`supabase/migrations/`](supabase/migrations/), including `011_partial_promises_month_notice.sql`.
-
-   Or, after linking the CLI (below): `npx supabase db push`
-3. Copy env and fill keys:
+1. Use Neon project **plot-manager** (`aged-mouse-22271101`) or create one and enable **Auth** + **Data API**.
+2. Apply schema (SQL Editor or `scripts/apply_neon_migrations.mjs` with `DATABASE_URL`):
+   - [`neon/migrations/001_initial_schema.sql`](neon/migrations/001_initial_schema.sql)
+   - [`neon/migrations/002_rls_units_tenant_rpc.sql`](neon/migrations/002_rls_units_tenant_rpc.sql)
+3. Copy env and fill URLs from the Neon Console (Auth base URL + Data API URL):
 
 ```bash
 copy .env.example .env
 ```
 
-Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` from **Project Settings → API**.
+```env
+NEON_AUTH_URL=https://ep-….neonauth….aws.neon.tech/neondb/auth
+NEON_DATA_API_URL=https://ep-….apirest….aws.neon.tech/neondb/rest/v1
+```
 
-- URL looks like: `https://<PROJECT_REF>.supabase.co`
-- Project ref is only the id (e.g. `wwytqyqivyhkwdonczcj`), not the full URL
-- Dashboard: `https://supabase.com/dashboard/project/<PROJECT_REF>`
+Never put `DATABASE_URL` in the Flutter `.env`.
 
-4. Deploy tenant Auth provisioning — see [Deploy create-tenant-account](#deploy-create-tenant-account) below.
-
-5. Run:
+4. Run:
 
 ```bash
 flutter pub get
 flutter run
 ```
 
-## Deploy create-tenant-account
+## Tenant registration
 
-The Edge Function at `supabase/functions/create-tenant-account/` creates a Supabase Auth user when a landlord registers a tenant (email login; initial password = phone digits). Without it, tenant registry still links a vacant unit (fallback) but will not create a login.
+Registering a tenant:
 
-### Prerequisites
+1. Signs the tenant up on Neon Auth via a **detached** HTTP call (does not replace the landlord session).
+2. Calls Postgres RPC `register_tenant_account` to create profile, tenant, and tenancy.
 
-1. Install the [Supabase CLI](https://supabase.com/docs/guides/cli) (or use `npx supabase`).
-2. From the repo root (`plot-manager`), log in and link your project:
-
-```bash
-npx supabase login
-npx supabase link --project-ref YOUR_PROJECT_REF
-```
-
-`YOUR_PROJECT_REF` is the id in the dashboard URL: `https://supabase.com/dashboard/project/<project-ref>`.
-
-Do **not** pass the full `https://….supabase.co` URL to `--project-ref`.
-
-### Deploy (no Docker)
-
-```bash
-npx supabase functions deploy create-tenant-account --use-api
-```
-
-`--use-api` deploys to the hosted project without starting a local Docker stack. Do not use `supabase start` or `supabase functions serve` for day-to-day development.
-
-### Secrets / environment
-
-The function reads `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_ANON_KEY`. On hosted Supabase these are normally injected automatically for Edge Functions.
-
-If something is missing after deploy, set them (values from **Project Settings → API**):
-
-```bash
-npx supabase secrets set SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-npx supabase secrets set SUPABASE_ANON_KEY=your_anon_key
-npx supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
-```
-
-Never put the service role key in the Flutter app or `.env`.
-
-### Verify
-
-1. Confirm the function appears under **Edge Functions** in the Supabase dashboard.
-2. In the app: register a tenant on a vacant unit with email + phone (≥6 digits).
-3. That should create an Auth user; initial password = digits from the phone.
+Initial password = digits from the phone (≥6).
 
 ## Key flows
 
 1. Sign up / sign in (landlord)
-2. Property wizard → floors, **units per floor**, unit ID format `LETTER-###`, unit types + rents
+2. Property wizard → floors, units per floor, unit ID format `LETTER-###`, unit types + rents
 3. Add units (smart codes A-001 / B-001…; capacity enforced)
 4. Register tenant → vacant unit + email; Auth password = phone digits
 5. Maintenance tickets with photos
 6. Reports + alerts
-7. Tenant portal: view unit, change password
+7. Tenant portal: view unit, change password (current + new)
 
 ## Feature docs
 
-See [`IMPLEMENTED_FEATURES.md`](IMPLEMENTED_FEATURES.md) for a full inventory of implemented features.
+See [`IMPLEMENTED_FEATURES.md`](IMPLEMENTED_FEATURES.md) for a full inventory of implemented features (if present).

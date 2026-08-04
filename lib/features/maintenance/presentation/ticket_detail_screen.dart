@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
@@ -246,18 +248,33 @@ class TicketDetailScreen extends ConsumerWidget {
         separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemBuilder: (context, i) => ClipRRect(
           borderRadius: BorderRadius.circular(14),
-          child: Image.network(
-            urls[i],
-            width: 200,
-            height: 160,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => Container(
-              width: 200,
-              height: 160,
-              color: AppColors.surfaceHigh,
-              child: Icon(Icons.broken_image_outlined, color: AppColors.muted),
-            ),
-          ),
+          child: urls[i].startsWith('data:')
+              ? Image.memory(
+                  base64Decode(urls[i].split(',').last),
+                  width: 200,
+                  height: 160,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    width: 200,
+                    height: 160,
+                    color: AppColors.surfaceHigh,
+                    child: Icon(Icons.broken_image_outlined,
+                        color: AppColors.muted),
+                  ),
+                )
+              : Image.network(
+                  urls[i],
+                  width: 200,
+                  height: 160,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    width: 200,
+                    height: 160,
+                    color: AppColors.surfaceHigh,
+                    child: Icon(Icons.broken_image_outlined,
+                        color: AppColors.muted),
+                  ),
+                ),
         ),
       ),
     );

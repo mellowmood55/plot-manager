@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/features/tenants/data/tenant_onboarding_repository.dart';
 import 'package:property_manager/shared/widgets/app_widgets.dart';
@@ -8,7 +8,7 @@ import 'package:property_manager/shared/widgets/glow_card.dart';
 
 final notificationsProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
-  return NotificationRepository(ref.watch(supabaseClientProvider)).listMine();
+  return NotificationRepository(ref.watch(neonClientProvider)).listMine();
 });
 
 class NotificationsScreen extends ConsumerWidget {
@@ -65,7 +65,7 @@ class NotificationsScreen extends ConsumerWidget {
                     onTap: () async {
                       if (unread) {
                         await NotificationRepository(
-                          ref.read(supabaseClientProvider),
+                          ref.read(neonClientProvider),
                         ).markRead(n['id'] as String);
                         ref.invalidate(notificationsProvider);
                       }

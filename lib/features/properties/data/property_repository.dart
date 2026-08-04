@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:postgrest/postgrest.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/shared/models/models.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 final propertyRepositoryProvider = Provider<PropertyRepository>((ref) {
-  return PropertyRepository(ref.watch(supabaseClientProvider));
+  return PropertyRepository(ref.watch(neonClientProvider));
 });
 
 final propertiesProvider = FutureProvider.autoDispose<List<Property>>((ref) {
@@ -32,10 +32,11 @@ class UnitTypeDraft {
 class PropertyRepository {
   PropertyRepository(this._client);
 
-  final SupabaseClient _client;
+  final NeonClient _client;
 
   Future<List<Property>> listProperties() async {
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('properties')
         .select()
         .order('created_at', ascending: false);
@@ -45,19 +46,20 @@ class PropertyRepository {
   }
 
   Future<Property> getProperty(String id) async {
-    final row =
-        await _client.from('properties').select().eq('id', id).single();
-    return Property.fromJson(row);
+    final db = await _client.db();
+    final row = await db.from('properties').select().eq('id', id).single();
+    return Property.fromJson(Map<String, dynamic>.from(row));
   }
 
   /// Case-insensitive name availability for the signed-in owner.
   Future<bool> isNameAvailable(String name, {String? excludeId}) async {
-    final userId = _client.auth.currentUser?.id;
+    final userId = _client.currentUser?.id;
     if (userId == null) return false;
     final normalized = name.trim().toLowerCase();
     if (normalized.isEmpty) return false;
 
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('properties')
         .select('id, name')
         .eq('owner_id', userId);
@@ -94,7 +96,7 @@ class PropertyRepository {
     Map<String, int>? unitsPerFloor,
     String unitCodeFormat = 'LETTER-###',
   }) async {
-    final userId = _client.auth.currentUser?.id;
+    final userId = _client.currentUser?.id;
     if (userId == null) {
       throw StateError('Not signed in');
     }
@@ -109,20 +111,21 @@ class PropertyRepository {
       );
     }
 
+    final db = await _client.db();
+
     // Ensure profiles row exists (FK + RLS); auth trigger can miss on some signups.
-    final existingProfile = await _client
+    final existingProfile = await db
         .from('profiles')
         .select('id')
         .eq('id', userId)
         .maybeSingle();
     if (existingProfile == null) {
-      final metaName =
-          _client.auth.currentUser?.userMetadata?['full_name'] as String?;
-      await _client.from('profiles').upsert({
+      final metaName = _client.currentUser?.name;
+      await db.from('profiles').upsert({
         'id': userId,
         'full_name': (metaName != null && metaName.trim().isNotEmpty)
             ? metaName.trim()
-            : (_client.auth.currentUser?.email?.split('@').first ?? 'Landlord'),
+            : (_client.currentUser?.email.split('@').first ?? 'Landlord'),
         'role': 'landlord',
       });
     }
@@ -133,7 +136,7 @@ class PropertyRepository {
         };
 
     try {
-      final propertyRow = await _client
+      final propertyRow = await db
           .from('properties')
           .insert({
             'owner_id': userId,
@@ -150,9 +153,10 @@ class PropertyRepository {
           .select()
           .single();
 
-      final property = Property.fromJson(propertyRow);
+      final property =
+          Property.fromJson(Map<String, dynamic>.from(propertyRow));
 
-      await _client.from('unit_types').insert(
+      await db.from('unit_types').insert(
             unitTypes
                 .map(
                   (t) => {
@@ -178,7 +182,8 @@ class PropertyRepository {
 
   Future<void> updateReminderDay(String propertyId, int day) async {
     final clamped = day < 1 ? 1 : (day > 28 ? 28 : day);
-    await _client
+    final db = await _client.db();
+    await db
         .from('properties')
         .update({'rent_reminder_day': clamped}).eq('id', propertyId);
   }
@@ -187,7 +192,8 @@ class PropertyRepository {
     String propertyId,
     bool allow,
   ) async {
-    await _client.from('properties').update({
+    final db = await _client.db();
+    await db.from('properties').update({
       'allow_settled_submissions': allow,
     }).eq('id', propertyId);
   }
@@ -196,7 +202,8 @@ class PropertyRepository {
     String propertyId,
     bool allow,
   ) async {
-    await _client.from('properties').update({
+    final db = await _client.db();
+    await db.from('properties').update({
       'allow_partial_promises': allow,
     }).eq('id', propertyId);
   }
@@ -209,7 +216,8 @@ class PropertyRepository {
     String? town,
     String? county,
   }) async {
-    await _client.from('properties').update({
+    final db = await _client.db();
+    await db.from('properties').update({
       'paybill': paybill?.trim().isEmpty == true ? null : paybill?.trim(),
       'till_number':
           tillNumber?.trim().isEmpty == true ? null : tillNumber?.trim(),
@@ -220,7 +228,8 @@ class PropertyRepository {
   }
 
   Future<List<UnitType>> listUnitTypes(String propertyId) async {
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('unit_types')
         .select()
         .eq('property_id', propertyId)

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/features/auth/data/auth_repository.dart';
 import 'package:property_manager/features/auth/presentation/login_screen.dart';
 import 'package:property_manager/features/auth/presentation/signup_screen.dart';
@@ -42,7 +42,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: '/login',
     refreshListenable: authRefresh,
     redirect: (context, state) {
-      final session = ref.read(supabaseClientProvider).auth.currentSession;
+      final session = ref.read(neonClientProvider).currentSession;
       final loggingIn = state.matchedLocation == '/login' ||
           state.matchedLocation == '/signup';
       final loc = state.matchedLocation;

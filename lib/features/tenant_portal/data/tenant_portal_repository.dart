@@ -1,15 +1,22 @@
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/shared/models/enums.dart';
 import 'package:property_manager/shared/models/models.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
+
+String _bytesToPgHex(Uint8List bytes) {
+  final sb = StringBuffer(r'\x');
+  for (final b in bytes) {
+    sb.write(b.toRadixString(16).padLeft(2, '0'));
+  }
+  return sb.toString();
+}
 
 final tenantPortalRepositoryProvider =
     Provider<TenantPortalRepository>((ref) {
-  return TenantPortalRepository(ref.watch(supabaseClientProvider));
+  return TenantPortalRepository(ref.watch(neonClientProvider));
 });
 
 final tenantPortalDataProvider =
@@ -82,22 +89,23 @@ class TenantPortalData {
 class TenantPortalRepository {
   TenantPortalRepository(this._client);
 
-  final SupabaseClient _client;
+  final NeonClient _client;
   final _uuid = const Uuid();
 
   Future<TenantPortalData> loadPortal() async {
-    final uid = _client.auth.currentUser?.id;
+    final uid = _client.currentUser?.id;
     if (uid == null) return const TenantPortalData();
 
-    final tenantRow = await _client
+    final db = await _client.db();
+    final tenantRow = await db
         .from('tenants')
         .select()
         .eq('user_id', uid)
         .maybeSingle();
     if (tenantRow == null) return const TenantPortalData();
-    final tenant = Tenant.fromJson(tenantRow);
+    final tenant = Tenant.fromJson(Map<String, dynamic>.from(tenantRow));
 
-    final tenancyRow = await _client
+    final tenancyRow = await db
         .from('tenancies')
         .select('*, tenants (*), units ( id, code, property_id )')
         .eq('tenant_id', tenant.id)
@@ -108,7 +116,7 @@ class TenantPortalRepository {
       return TenantPortalData(tenant: tenant);
     }
 
-    final tenancy = Tenancy.fromJson(tenancyRow);
+    final tenancy = Tenancy.fromJson(Map<String, dynamic>.from(tenancyRow));
     final units = tenancyRow['units'] as Map<String, dynamic>?;
     final unitId = units?['id'] as String?;
     final unitCode = units?['code'] as String?;
@@ -120,7 +128,7 @@ class TenantPortalRepository {
     var allowSettledSubmissions = false;
     var allowPartialPromises = true;
     if (propertyId != null) {
-      final propertyRow = await _client
+      final propertyRow = await db
           .from('properties')
           .select(
             'id, name, paybill, till_number, allow_settled_submissions, allow_partial_promises',
@@ -136,7 +144,7 @@ class TenantPortalRepository {
           (propertyRow?['allow_partial_promises'] as bool?) ?? true;
     }
 
-    final invoiceRows = await _client
+    final invoiceRows = await db
         .from('rent_invoices')
         .select('*')
         .eq('tenancy_id', tenancy.id)
@@ -146,7 +154,7 @@ class TenantPortalRepository {
         .map((r) => RentInvoice.fromJson(Map<String, dynamic>.from(r as Map)))
         .toList();
 
-    final submissionRows = await _client
+    final submissionRows = await db
         .from('payment_submissions')
         .select('*')
         .eq('tenancy_id', tenancy.id)
@@ -158,7 +166,7 @@ class TenantPortalRepository {
 
     List<MaintenanceTicket> tickets = [];
     if (unitId != null) {
-      final ticketRows = await _client
+      final ticketRows = await db
           .from('maintenance_tickets')
           .select('*, units ( code )')
           .eq('unit_id', unitId)
@@ -171,7 +179,7 @@ class TenantPortalRepository {
 
     List<Announcement> announcements = [];
     if (propertyId != null) {
-      final annRows = await _client
+      final annRows = await db
           .from('announcements')
           .select('*')
           .eq('property_id', propertyId)
@@ -181,7 +189,7 @@ class TenantPortalRepository {
           .toList();
     }
 
-    final notifRows = await _client
+    final notifRows = await db
         .from('notifications')
         .select('*')
         .eq('user_id', uid)
@@ -218,9 +226,10 @@ class TenantPortalRepository {
     String? note,
     DateTime? promisedBalanceDueOn,
   }) async {
-    await _client.from('payment_submissions').insert({
+    final db = await _client.db();
+    await db.from('payment_submissions').insert({
       'tenancy_id': tenancyId,
-      'submitted_by': _client.auth.currentUser?.id,
+      'submitted_by': _client.currentUser?.id,
       'raw_message': rawMessage?.trim(),
       'parsed_amount_kes': parsedAmountKes,
       'parsed_receipt': parsedReceipt,
@@ -244,7 +253,8 @@ class TenantPortalRepository {
     TicketSeverity severity = TicketSeverity.medium,
     List<Uint8List> photos = const [],
   }) async {
-    final ticket = await _client
+    final db = await _client.db();
+    final ticket = await db
         .from('maintenance_tickets')
         .insert({
           'property_id': propertyId,
@@ -255,7 +265,7 @@ class TenantPortalRepository {
           'description': description?.trim(),
           'severity': severity.name,
           'status': 'open',
-          'reported_by': _client.auth.currentUser?.id,
+          'reported_by': _client.currentUser?.id,
           'blocks_occupancy': false,
         })
         .select('id')
@@ -264,10 +274,10 @@ class TenantPortalRepository {
 
     for (final bytes in photos) {
       final path = '$propertyId/$unitId/${_uuid.v4()}.jpg';
-      await _client.storage.from('ticket-photos').uploadBinary(path, bytes);
-      await _client.from('ticket_photos').insert({
+      await db.from('ticket_photos').insert({
         'ticket_id': ticketId,
         'storage_path': path,
+        'content': _bytesToPgHex(bytes),
       });
     }
   }

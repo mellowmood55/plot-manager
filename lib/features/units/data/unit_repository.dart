@@ -1,11 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/shared/models/enums.dart';
 import 'package:property_manager/shared/models/models.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 final unitRepositoryProvider = Provider<UnitRepository>((ref) {
-  return UnitRepository(ref.watch(supabaseClientProvider));
+  return UnitRepository(ref.watch(neonClientProvider));
 });
 
 final unitsProvider =
@@ -64,10 +63,11 @@ class UnitDetail {
 class UnitRepository {
   UnitRepository(this._client);
 
-  final SupabaseClient _client;
+  final NeonClient _client;
 
   Future<List<Unit>> listUnits(String propertyId) async {
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('units')
         .select('''
           *,
@@ -98,7 +98,8 @@ class UnitRepository {
     UnitCondition condition = UnitCondition.good,
     String? conditionNotes,
   }) async {
-    final row = await _client
+    final db = await _client.db();
+    final row = await db
         .from('units')
         .insert({
           'property_id': propertyId,
@@ -111,7 +112,7 @@ class UnitRepository {
         })
         .select('*, unit_types (*)')
         .single();
-    return Unit.fromJson(row);
+    return Unit.fromJson(Map<String, dynamic>.from(row));
   }
 
   Future<UnitDetail> getUnitDetail(String unitId) async {
@@ -181,7 +182,8 @@ class UnitRepository {
     required UnitCondition condition,
     String? notes,
   }) async {
-    await _client.from('units').update({
+    final db = await _client.db();
+    await db.from('units').update({
       'condition': unitConditionToDb(condition),
       'condition_notes': notes?.trim(),
       'last_inspected_at': DateTime.now().toUtc().toIso8601String(),

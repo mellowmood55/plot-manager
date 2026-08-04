@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated backend from Supabase to Neon Auth + Neon Data API
+- Removed `supabase_flutter`, `supabase/` tree, and Edge Function deploy docs
+- Tenant registration now uses detached Neon Auth sign-up + `register_tenant_account` RPC
+- Ticket/condition photos stored in Postgres `bytea` columns (no Supabase Storage)
+- Realtime live-sync stubbed (pull-to-refresh until Neon-compatible sync exists)
+
+### Added
+
+- `lib/core/neon/neon_client.dart` — Better Auth HTTP + PostgREST Data API client
+- `neon/migrations/` adapted schema (FK to `neon_auth.user`, photo blobs, tenant RPC)
+
+## [Previous]
+
 ### Added
 
 - Migration `013_contractor_create_rpc.sql`: `create_contractor_and_link` RPC (fixes RLS on new contractor create)
@@ -81,12 +96,12 @@ All notable changes to this project will be documented in this file.
 
 ### Manual test checklist
 
-1. Run SQL: `001`, `002`, `003` (or only `003` if prior already applied)
-2. Optionally deploy `supabase/functions/create-tenant-account`
+1. Apply `neon/migrations/001` then `002`
+2. Copy `.env.example` → `.env` with Neon Auth + Data API URLs
 3. New property: set 4 units/floor → add A-001…A-004 then B-001 on floor 1; reject 5th on floor 0
 4. Type `a1` on floor 0 → stores `A-001`
 5. Units list: no yellow overflow stripes
-6. Register tenant on vacant unit (with or without Edge Function)
+6. Register tenant on vacant unit (Neon Auth + RPC)
 7. Maintenance: open create → cancel → no red screen; create with photo
 8. Reports filters + notifications bell
-9. Tenant login → portal → change password
+9. Tenant login → portal → change password (current + new)

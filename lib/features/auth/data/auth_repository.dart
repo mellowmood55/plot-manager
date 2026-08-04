@@ -1,10 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/shared/models/models.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  return AuthRepository(ref.watch(supabaseClientProvider));
+  return AuthRepository(ref.watch(neonClientProvider));
 });
 
 final profileProvider = FutureProvider<Profile?>((ref) async {
@@ -16,57 +15,55 @@ final profileProvider = FutureProvider<Profile?>((ref) async {
 class AuthRepository {
   AuthRepository(this._client);
 
-  final SupabaseClient _client;
+  final NeonClient _client;
 
-  Future<AuthResponse> signUp({
+  Future<NeonSession> signUp({
     required String email,
     required String password,
     required String fullName,
   }) {
-    return _client.auth.signUp(
+    return _client.signUp(
       email: email.trim(),
       password: password,
-      data: {'full_name': fullName.trim(), 'role': 'landlord'},
+      fullName: fullName.trim(),
     );
   }
 
-  Future<AuthResponse> signIn({
+  Future<NeonSession> signIn({
     required String email,
     required String password,
   }) {
-    return _client.auth.signInWithPassword(
+    return _client.signIn(
       email: email.trim(),
       password: password,
     );
   }
 
-  Future<void> signOut() => _client.auth.signOut();
+  Future<void> signOut() => _client.signOut();
 
   Future<void> ensureProfile() async {
-    final user = _client.auth.currentUser;
+    final user = _client.currentUser;
     if (user == null) {
       throw StateError('Not signed in');
     }
     final existing = await fetchProfile(user.id);
     if (existing != null) return;
 
-    final fullName = (user.userMetadata?['full_name'] as String?)?.trim();
-    await _client.from('profiles').upsert({
+    final fullName = user.name?.trim();
+    final db = await _client.db();
+    await db.from('profiles').upsert({
       'id': user.id,
       'full_name': (fullName == null || fullName.isEmpty)
-          ? (user.email?.split('@').first ?? 'Landlord')
+          ? (user.email.split('@').first)
           : fullName,
       'role': 'landlord',
     });
   }
 
   Future<Profile?> fetchProfile(String userId) async {
-    final row = await _client
-        .from('profiles')
-        .select()
-        .eq('id', userId)
-        .maybeSingle();
+    final db = await _client.db();
+    final row = await db.from('profiles').select().eq('id', userId).maybeSingle();
     if (row == null) return null;
-    return Profile.fromJson(row);
+    return Profile.fromJson(Map<String, dynamic>.from(row));
   }
 }

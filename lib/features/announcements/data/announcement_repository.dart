@@ -1,11 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/shared/models/models.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 final announcementRepositoryProvider =
     Provider<AnnouncementRepository>((ref) {
-  return AnnouncementRepository(ref.watch(supabaseClientProvider));
+  return AnnouncementRepository(ref.watch(neonClientProvider));
 });
 
 final announcementsProvider = FutureProvider.autoDispose
@@ -16,10 +15,11 @@ final announcementsProvider = FutureProvider.autoDispose
 class AnnouncementRepository {
   AnnouncementRepository(this._client);
 
-  final SupabaseClient _client;
+  final NeonClient _client;
 
   Future<List<Announcement>> list(String propertyId) async {
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('announcements')
         .select('*')
         .eq('property_id', propertyId)
@@ -34,9 +34,10 @@ class AnnouncementRepository {
     required String title,
     String? body,
   }) async {
-    await _client.from('announcements').insert({
+    final db = await _client.db();
+    await db.from('announcements').insert({
       'property_id': propertyId,
-      'created_by': _client.auth.currentUser?.id,
+      'created_by': _client.currentUser?.id,
       'title': title.trim(),
       'body': (body != null && body.trim().isNotEmpty) ? body.trim() : null,
     });

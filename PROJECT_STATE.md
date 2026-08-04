@@ -1,31 +1,32 @@
 # Project State & Context Log
 
 ## 1. High-Level Architecture & Stack
-- **Framework/Tech:** Flutter (Riverpod) + Supabase (Postgres, Auth, Storage, Realtime, Edge Functions)
+- **Framework/Tech:** Flutter (Riverpod) + Neon Auth (Better Auth) + Neon Data API (PostgREST) + Postgres RLS
 - **Key Patterns:** Feature-first folders (`lib/features/<name>/{data,presentation}`), repository providers, GoRouter, Kenyan landlord/tenant property ops (M-Pesa paste, in-app notices)
 - **Branch:** `feat/maintenance-fsm`
+- **Photos:** Stored as Postgres `bytea` (`content` column), not Supabase Storage
 
 ## 2. Core File Map
-- `AGENT_SESSION_HANDOFF.md` — portable agent chat summary + clone/continue guide for transferring machines
-- `supabase/migrations/012_maintenance_fsm.sql` — contractors, property_contractors, ticket FSM columns, `cancelled` enum, ticket_photos.kind, ticket_status_history + audit/notify trigger
-- `supabase/migrations/013_contractor_create_rpc.sql` — `create_contractor_and_link` RPC (contractor create RLS fix)
-- `lib/features/maintenance/data/maintenance_repository.dart` — guarded transitions (assign/start/complete/verify/reject/cancel), history list, completion photo upload
+- `lib/core/neon/neon_client.dart` — Neon Auth HTTP + PostgREST Data API client (`initNeon`, `neonClientProvider`)
+- `neon/migrations/001_initial_schema.sql` / `002_rls_units_tenant_rpc.sql` — Neon-adapted schema + tenant RPC
+- `scripts/apply_neon_migrations.mjs` — apply Neon SQL via `DATABASE_URL`
+- `lib/features/maintenance/data/maintenance_repository.dart` — FSM transitions + bytea photo upload/detail
 - `lib/features/maintenance/data/contractor_repository.dart` — list/create/link contractors per property
-- `lib/features/maintenance/presentation/ticket_detail_screen.dart` — action panel + history timeline (no Advance)
-- `lib/features/maintenance/presentation/maintenance_action_dialogs.dart` — Assign/Start/Complete/Verify/Reject/Cancel dialogs
-- `lib/features/maintenance/presentation/maintenance_board_screen.dart` — board opens detail; shows contractor; no Advance
-- `lib/shared/models/enums.dart` / `models.dart` — `TicketStatus.cancelled`, `Contractor`, `TicketStatusHistoryEntry`, extended `MaintenanceTicket`
-- `lib/features/tenant_portal/presentation/tenant_portal_screen.dart` — Notices includes `maintenance_update`
+- `lib/features/maintenance/presentation/ticket_detail_screen.dart` — action panel + history; data-URI photo strip
+- `lib/features/maintenance/presentation/maintenance_action_dialogs.dart` — Assign/Start/Complete/Verify/Reject/Cancel
+- `lib/features/tenants/data/tenant_onboarding_repository.dart` — detached Neon Auth sign-up + `register_tenant_account` RPC
+- `.env.example` — `NEON_AUTH_URL`, `NEON_DATA_API_URL` (never `DATABASE_URL` in Flutter env)
 
 ## 3. Recently Implemented (Log)
-- **[2026-07-31]:** Fix contractor create RLS via migration `013` + `create_contractor_and_link` RPC (insert+select was blocked until property link existed).
-- **[2026-07-31]:** Maintenance FSM (landlord-driven): migration 012 pushed to linked project `wwytqyqivyhkwdonczcj`; Flutter action dialogs + history; tenant `maintenance_update` notices; CHANGELOG updated. Advance status removed from board/detail.
+- **[2026-08-04]:** Finished Supabase→Neon call-site cleanup (contractor, announcements, tenant portal bytea photos, Realtime stubbed). Resolved stash conflicts; removed Edge Function + `supabase_flutter`.
+- **[2026-07-31]:** Fix contractor create RLS via migration `013` + `create_contractor_and_link` RPC (Supabase-era; port to Neon schema still pending).
+- **[2026-07-31]:** Maintenance FSM (landlord-driven): Flutter action dialogs + history; tenant `maintenance_update` notices.
 
 ## 4. Current Working State & Pending Tasks
-- [x] Migration 012 (contractors, FSM fields, history, cancelled, photo kind)
-- [x] ContractorRepository + guarded MaintenanceRepository transitions + models
-- [x] Replace Advance with state action panel + dialogs + history timeline
-- [x] Tenant maintenance_update notices + CHANGELOG + push migration 012
-- [x] Fix new-contractor RLS (`013` RPC)
+- [x] Resolve merge conflicts from Neon stash onto `feat/maintenance-fsm`
+- [x] Neon client + env + README directed at Neon Auth/Data API
+- [x] Finish remaining Supabase→Neon call-site cleanup (`_client.auth`, Realtime stubs, Storage uploads)
+- [ ] Port maintenance FSM schema (contractors, `ticket_status_history`, photo `kind`, cancelled status) into `neon/migrations/`
 - [ ] Optional later: contractors manage entry from property settings
-- [ ] Optional later: SMS gateway for maintenance updates
+- [ ] Optional later: SMS gateway for maintenance updates / Neon Realtime equivalent
+- [ ] Do not commit accidental nested `web/` Flutter scaffold (untracked)

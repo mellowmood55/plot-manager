@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/core/theme/app_theme.dart';
 import 'package:property_manager/features/maintenance/data/maintenance_repository.dart';
 import 'package:property_manager/features/tenants/data/tenant_onboarding_repository.dart';
@@ -103,7 +103,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
               ext: 'jpg',
             );
       }
-      await NotificationRepository(ref.read(supabaseClientProvider)).create(
+      await NotificationRepository(ref.read(neonClientProvider)).create(
         type: 'ticket_created',
         title: 'Maintenance: ${_title.text.trim()}',
         body: '${isUnitScope ? _unit!.code : 'Common area'} · $_category',

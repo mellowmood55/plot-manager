@@ -62,9 +62,12 @@ desktop.ini
 **/ios/ServiceDefinitions.json
 **/ios/Runner/GeneratedPluginRegistrant.*
 
-# Supabase
-.supabase/
-**/supabase/.temp/
+# Neon
+.neon/
+
+# Node (migration helper scripts only)
+node_modules/
+package-lock.json
 
 # Misc
 *.log

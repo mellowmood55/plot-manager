@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:postgrest/postgrest.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/features/rent/data/rent_repository.dart';
 import 'package:property_manager/shared/models/models.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 final tenantRepositoryProvider = Provider<TenantRepository>((ref) {
-  return TenantRepository(ref.watch(supabaseClientProvider));
+  return TenantRepository(ref.watch(neonClientProvider));
 });
 
 final tenantsProvider =
@@ -46,10 +46,11 @@ class TenantDetail {
 class TenantRepository {
   TenantRepository(this._client);
 
-  final SupabaseClient _client;
+  final NeonClient _client;
 
   Future<List<Tenant>> listTenants(String propertyId) async {
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('tenants')
         .select()
         .eq('property_id', propertyId)
@@ -66,7 +67,8 @@ class TenantRepository {
   }) async {
     final normalized = phone.trim().toLowerCase();
     if (normalized.isEmpty) return false;
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('tenants')
         .select('id, phone')
         .eq('property_id', propertyId);
@@ -87,7 +89,8 @@ class TenantRepository {
   }) async {
     final normalized = nationalId.trim().toLowerCase();
     if (normalized.isEmpty) return true;
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('tenants')
         .select('id, national_id')
         .eq('property_id', propertyId);
@@ -117,13 +120,13 @@ class TenantRepository {
       throw Exception('That phone number is already registered');
     }
     final nid = nationalId?.trim() ?? '';
-    if (nid.isNotEmpty &&
-        !await isNationalIdAvailable(propertyId, nid)) {
+    if (nid.isNotEmpty && !await isNationalIdAvailable(propertyId, nid)) {
       throw Exception('That national ID is already registered');
     }
 
     try {
-      final row = await _client
+      final db = await _client.db();
+      final row = await db
           .from('tenants')
           .insert({
             'property_id': propertyId,
@@ -137,7 +140,7 @@ class TenantRepository {
           })
           .select()
           .single();
-      return Tenant.fromJson(row);
+      return Tenant.fromJson(Map<String, dynamic>.from(row));
     } on PostgrestException catch (e) {
       if (e.code == '23505') {
         final msg = e.message.toLowerCase();
@@ -158,7 +161,8 @@ class TenantRepository {
     double? depositKes,
     bool depositPaid = false,
   }) async {
-    final row = await _client
+    final db = await _client.db();
+    final row = await db
         .from('tenancies')
         .insert({
           'unit_id': unitId,
@@ -171,14 +175,14 @@ class TenantRepository {
         })
         .select('*, tenants (*), units ( code )')
         .single();
-    final tenancy = Tenancy.fromJson(row);
+    final tenancy = Tenancy.fromJson(Map<String, dynamic>.from(row));
 
     // Create the first invoice immediately (prorated if past mid-month) so the
     // tenant sees a balance without waiting for the landlord's catch-up run.
     try {
       final amount = proratedFirstMonthRent(rentKesSnapshot, startDate);
       final dueDate = DateTime(startDate.year, startDate.month, 5);
-      await _client.from('rent_invoices').insert({
+      await db.from('rent_invoices').insert({
         'tenancy_id': tenancy.id,
         'period_year': startDate.year,
         'period_month': startDate.month,
@@ -194,14 +198,16 @@ class TenantRepository {
   }
 
   Future<void> vacateTenancy(String tenancyId, {DateTime? endDate}) async {
-    await _client.from('tenancies').update({
+    final db = await _client.db();
+    await db.from('tenancies').update({
       'is_active': false,
       'end_date': (endDate ?? DateTime.now()).toIso8601String().split('T').first,
     }).eq('id', tenancyId);
   }
 
   Future<List<Tenancy>> listActiveTenancies(String propertyId) async {
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('tenancies')
         .select('*, tenants (*), units!inner ( code, property_id )')
         .eq('is_active', true)
@@ -212,14 +218,12 @@ class TenantRepository {
   }
 
   Future<TenantDetail> getTenantDetail(String tenantId) async {
-    final tenantRow = await _client
-        .from('tenants')
-        .select()
-        .eq('id', tenantId)
-        .single();
-    final tenant = Tenant.fromJson(tenantRow);
+    final db = await _client.db();
+    final tenantRow =
+        await db.from('tenants').select().eq('id', tenantId).single();
+    final tenant = Tenant.fromJson(Map<String, dynamic>.from(tenantRow));
 
-    final tenancyRow = await _client
+    final tenancyRow = await db
         .from('tenancies')
         .select('*, tenants (*), units ( code )')
         .eq('tenant_id', tenantId)
@@ -230,8 +234,8 @@ class TenantRepository {
     List<RentInvoice> invoices = [];
     List<MaintenanceTicket> tickets = [];
     if (tenancyRow != null) {
-      tenancy = Tenancy.fromJson(tenancyRow);
-      final invoiceRows = await _client
+      tenancy = Tenancy.fromJson(Map<String, dynamic>.from(tenancyRow));
+      final invoiceRows = await db
           .from('rent_invoices')
           .select('*')
           .eq('tenancy_id', tenancy.id)
@@ -241,7 +245,7 @@ class TenantRepository {
           .map((r) => RentInvoice.fromJson(Map<String, dynamic>.from(r as Map)))
           .toList();
 
-      final ticketRows = await _client
+      final ticketRows = await db
           .from('maintenance_tickets')
           .select('*, units ( code )')
           .eq('unit_id', tenancy.unitId)
@@ -261,13 +265,14 @@ class TenantRepository {
   }
 
   Future<Tenancy?> activeTenancyForUnit(String unitId) async {
-    final row = await _client
+    final db = await _client.db();
+    final row = await db
         .from('tenancies')
         .select('*, tenants (*), units ( code )')
         .eq('unit_id', unitId)
         .eq('is_active', true)
         .maybeSingle();
     if (row == null) return null;
-    return Tenancy.fromJson(row);
+    return Tenancy.fromJson(Map<String, dynamic>.from(row));
   }
 }

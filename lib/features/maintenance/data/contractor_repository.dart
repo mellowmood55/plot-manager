@@ -1,22 +1,22 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:property_manager/core/supabase/supabase_init.dart';
+import 'package:property_manager/core/neon/neon_client.dart';
 import 'package:property_manager/shared/models/models.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 final contractorRepositoryProvider = Provider<ContractorRepository>((ref) {
-  return ContractorRepository(ref.watch(supabaseClientProvider));
+  return ContractorRepository(ref.watch(neonClientProvider));
 });
 
 class ContractorRepository {
   ContractorRepository(this._client);
 
-  final SupabaseClient _client;
+  final NeonClient _client;
 
   Future<List<Contractor>> listForProperty(
     String propertyId, {
     String? skill,
   }) async {
-    final rows = await _client
+    final db = await _client.db();
+    final rows = await db
         .from('property_contractors')
         .select('contractors (*)')
         .eq('property_id', propertyId);
@@ -24,8 +24,9 @@ class ContractorRepository {
     for (final raw in rows as List) {
       final map = Map<String, dynamic>.from(raw as Map);
       final c = map['contractors'];
-      if (c is Map<String, dynamic>) {
-        final contractor = Contractor.fromJson(c);
+      if (c is Map) {
+        final contractor =
+            Contractor.fromJson(Map<String, dynamic>.from(c));
         if (skill == null ||
             skill.trim().isEmpty ||
             contractor.skills.any(
@@ -44,7 +45,8 @@ class ContractorRepository {
     String excludePropertyId, {
     String? skill,
   }) async {
-    final props = await _client.from('properties').select('id');
+    final db = await _client.db();
+    final props = await db.from('properties').select('id');
     final ids = (props as List)
         .map((e) => (e as Map)['id'] as String)
         .where((id) => id != excludePropertyId)
@@ -83,6 +85,9 @@ class ContractorRepository {
     if (row is Map<String, dynamic>) {
       return Contractor.fromJson(row);
     }
+    if (row is Map) {
+      return Contractor.fromJson(Map<String, dynamic>.from(row));
+    }
     if (row is List && row.isNotEmpty) {
       return Contractor.fromJson(Map<String, dynamic>.from(row.first as Map));
     }
@@ -90,9 +95,10 @@ class ContractorRepository {
   }
 
   Future<void> linkToProperty(String propertyId, String contractorId) async {
-    await _client.from('property_contractors').upsert({
+    final db = await _client.db();
+    await db.from('property_contractors').upsert({
       'property_id': propertyId,
       'contractor_id': contractorId,
-    }, onConflict: 'property_id,contractor_id');
+    });
   }
 }

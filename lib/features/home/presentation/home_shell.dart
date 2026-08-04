@@ -138,8 +138,8 @@ class HomeShell extends ConsumerWidget {
                 error: (e, _) => Padding(
                   padding: const EdgeInsets.only(top: 24),
                   child: Text(
-                    'Could not load properties.\n$e\n\nSet SUPABASE_URL and SUPABASE_ANON_KEY in .env, then run the SQL migrations.',
-                    style: TextStyle(color: AppColors.danger, height: 1.4),
+                    'Could not load properties.\n$e\n\nSet NEON_AUTH_URL and NEON_DATA_API_URL in .env, then apply neon/migrations.',
+                    style: const TextStyle(color: AppColors.danger, height: 1.4),
                   ),
                 ),
               ),
